@@ -35,7 +35,7 @@ use veoveo_mcp_media::{
     },
     fake::{
         FAILING_MODEL, FakeObservation, IMAGE_BYTES, IMAGE_MODEL, LARGE_BYTES, LARGE_MODEL,
-        output_byte,
+        TEXT_MODEL, TEXT_OUTPUT, data_output, output_byte,
     },
     mcp::identity,
     predictions::Prediction,
@@ -156,6 +156,52 @@ async fn a_run_stores_its_output_in_artifact_and_records_its_cost() {
         assert_eq!(harness.fake().submissions(), 1);
     })
     .await;
+}
+
+/// A model that answers inline, as OCR and transcription models do: its text and its
+/// data are stored as the caller's artifacts and read back as the provider sent them.
+async fn inline_outputs_are_stored(completion: Completion) {
+    let harness = harness_with(true, completion, all_permissions()).await;
+    let task = harness.run(TEXT_MODEL, prompt()).await;
+    let completed = harness
+        .until(&task, |view| view["status"] == "completed")
+        .await;
+    let result = &completed["result"]["structuredContent"]["metadata"];
+    let artifacts = result["artifacts"].as_array().unwrap();
+    assert_eq!(artifacts.len(), 2, "{result}");
+    assert_eq!(artifacts[0]["mediaType"], "text/plain", "{result}");
+    assert_eq!(artifacts[0]["size"], TEXT_OUTPUT.len(), "{result}");
+    assert_eq!(artifacts[1]["mediaType"], "application/json", "{result}");
+    let text = harness
+        .download(artifacts[0]["artifactUri"].as_str().unwrap())
+        .await;
+    assert_eq!(text, TEXT_OUTPUT.as_bytes());
+    let data: Value = serde_json::from_slice(
+        &harness
+            .download(artifacts[1]["artifactUri"].as_str().unwrap())
+            .await,
+    )
+    .unwrap();
+    assert_eq!(data, data_output());
+    assert_eq!(
+        status_of(&harness, &task).await,
+        PredictionStatus::Succeeded
+    );
+    assert_eq!(
+        prediction_of(&harness, &task).await.outputs().len(),
+        2,
+        "the run records both outputs"
+    );
+}
+
+#[tokio::test]
+async fn inline_text_and_data_are_stored_when_the_provider_reports_by_event() {
+    within(inline_outputs_are_stored(Completion::Events)).await;
+}
+
+#[tokio::test]
+async fn inline_text_and_data_are_stored_when_the_run_checks_the_status() {
+    within(inline_outputs_are_stored(Completion::Checks)).await;
 }
 
 #[tokio::test]

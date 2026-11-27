@@ -2,10 +2,11 @@
 
 This document is the design and operational contract for the `veoveo-mcp-media` crate.
 
-Media generates images, video and audio with a provider's models. A run is a durable
-Task: Media hands the generation to the provider, parks the Task until the provider
-reports the outcome, streams each output into Artifact for the run's caller and records
-what the run cost. Callers see provider-neutral models, predictions and results; the
+Media runs a provider's models: models that generate images, video and audio, and models
+that answer with text or data, such as OCR, transcription and captioning. A run is a
+durable Task: Media hands the generation to the provider, parks the Task until the
+provider reports the outcome, stores each output in Artifact for the run's caller and
+records what the run cost. Callers see provider-neutral models, predictions and results; the
 provider's identity stays inside the server.
 
 ## Service Identity
@@ -151,7 +152,7 @@ names the tools as callers see them through the Hub, `media__{tool}`:
 
 | Skill | Guidance |
 |---|---|
-| `generate-media` | choosing a model from `models`, reading its schema with `model_schema`, drafting an input that satisfies it, `run` as a Task, and its outputs as the person's artifacts, with Artifact's skills for fetching and sharing them |
+| `generate-media` | choosing a model from `models`, reading its schema with `model_schema`, drafting an input that satisfies it, `run` as a Task, and its outputs as the person's artifacts, with Artifact's skills for fetching and sharing them. It says that `run` is listed only for a person whose role allows billed tools, so a caller who does not see `media__run` asks an administrator instead of looking for another tool; the server's `instructions` say the same |
 | `review-a-run` | a finished run's status, outputs and estimated and actual cost |
 
 Each skill file is a resource of the server under its document policy, `media.models.read`.
@@ -202,14 +203,30 @@ the prediction reads as unresolved.
 
 ### Outputs
 
-Each output is one durable step. Media fetches the output from its URL and streams it
-into Artifact through `ArtifactClient`, bound to the run's Task, so the artifact belongs
-to the run's caller and records Media as the acting server and the Task as its
-provenance. The fetch reaches only allowed hosts, the provider's own by default, and is
-bounded by `MEDIA_OUTPUT_MAX_BYTES` and a 15-minute timeout. Media follows at most three
-redirects, each to an allowed host over HTTP or HTTPS; a redirect anywhere else fails
-the output. No output is held in
-memory whole. The upload carries the idempotency key `media:{task}:output:{index}`, the
+Each output is one durable step. The provider reports a prediction's outputs as a list
+whose entries are a file it serves, named by an `http` or `https` URL, or a value it
+returns inline: any other string is text, and any other JSON value is data, such as a
+transcript with its language or a document's layout. A model's own input decides which:
+`wavespeed-ai/paddle-ocr` names a Markdown file for `output_format: markdown` and returns
+its layout inline for `json`, and `wavespeed-ai/openai-whisper-turbo` returns
+`{duration, language, text}` inline. Every output is stored through `ArtifactClient`,
+bound to the run's Task, so the artifact belongs to the run's caller and records Media as
+the acting server and the Task as its provenance.
+
+A file output is fetched from its URL and streamed into Artifact. The fetch reaches only
+allowed hosts, the provider's own by default, and is bounded by `MEDIA_OUTPUT_MAX_BYTES`
+and a 15-minute timeout. Media follows at most three redirects, each to an allowed host
+over HTTP or HTTPS; a redirect anywhere else fails the output. A URL on a host that is
+not allowed fails the output: it is never stored as text instead. No output is held in
+memory whole. The media type is the response's, or, when the response names none or
+`application/octet-stream`, the one its URL's extension names.
+
+An inline output is stored as it came: text as `text/plain`, named `output-{index}.txt`,
+and data as its compact JSON, `application/json`, named `output-{index}.json`. It
+arrives inside the provider's report, which the SDK's operation callbacks bound at 1 MiB,
+and `MEDIA_OUTPUT_MAX_BYTES` bounds it as it bounds a file.
+
+Every upload carries the idempotency key `media:{task}:output:{index}`, the
 caller's labels and metadata naming the Task, the prediction, the model and the index,
 and resolves after Artifact completes create-only storage and validates size. A result links each output by its address,
 `artifact://artifacts/{artifact_id}`, and never carries a download URL.
@@ -346,7 +363,7 @@ signs the client assertions of its token exchanges.
 |---|---|
 | Unit tests | Identities, resource routes, permissions, webhook signatures, the provider client's address, status-endpoint and redaction rules, the catalog's pages, cursors and input checks, the requirement table and tool annotations, prompts and configuration |
 | `tests/store.rs` | The `media` schema on PostgreSQL: a run's submission and outputs, reads by Task and by prediction per tenant, a repeated prediction, and the sweep's walk through runs past their retention |
-| `tests/run.rs` | Runs on the SDK's in-process mesh against the fake provider, with Artifact in process over a private SeaweedFS: a run stored and billed; a refused input; a forged, repeated and late webhook; a restart while parked; cancellation before and after dispatch; an output redirected off the allowed hosts; a large output in parts; a provider failure; a caller without the run permission; completion through status checks; a fake provider restarted against the same database; a provider that repeats a prediction's identity, which fails the second run as `prediction_conflict`; a run whose outputs the database refuses to record, which fails as `store_refused` and reads as its Task ended; the listing newest first, each run as its Task stands; an estimate from the provider's quote above the base price; a run the provider cannot price |
+| `tests/run.rs` | Runs on the SDK's in-process mesh against the fake provider, with Artifact in process over a private SeaweedFS: a run stored and billed; a refused input; a forged, repeated and late webhook; a restart while parked; cancellation before and after dispatch; an output redirected off the allowed hosts; a large output in parts; a provider failure; a caller without the run permission; completion through status checks; a fake provider restarted against the same database; a provider that repeats a prediction's identity, which fails the second run as `prediction_conflict`; a model that answers with inline text and inline JSON, in both completion modes, whose outputs read back through Artifact as `text/plain` and `application/json` with the provider's text and value; a run whose outputs the database refuses to record, which fails as `store_refused` and reads as its Task ended; the listing newest first, each run as its Task stands; an estimate from the provider's quote above the base price; a run the provider cannot price |
 | `tests/database_conformance.rs` | Core's database rules over every statement and the schema |
 | `tests/sql_confinement.rs` | Every statement and migration names only the `media` schema, through the SDK's `assert_sql_confined` |
 | `tests/acceptance.rs` | Ignored by default: a run through the Hub of a running installation against the fake provider, its output read through Artifact, and the member refused the billed run; gated by `MEDIA_PROVIDER_QUALIFICATION=1`, one billed run through the installation against the real provider, its outputs read through Artifact, its estimate and actual cost in the Hub's cost view, and its completion matching the configuration |

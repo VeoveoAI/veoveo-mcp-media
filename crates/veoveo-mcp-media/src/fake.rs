@@ -47,7 +47,7 @@ use crate::{
         webhook::{ID_HEADER, SIGNATURE_HEADER, TIMESTAMP_HEADER, sign},
         wire::{
             BillingQuery, BillingRecord, BillingSearch, CancellationReceipt, CancellationRequest,
-            Envelope, ModelEntry, Prediction,
+            Envelope, ModelEntry, Prediction, PredictionOutput,
         },
     },
 };
@@ -58,6 +58,16 @@ pub const IMAGE_MODEL: &str = "fake/text-to-image";
 pub const LARGE_MODEL: &str = "fake/large-video";
 /// The fake's failing model: every run fails at the provider.
 pub const FAILING_MODEL: &str = "fake/always-fails";
+/// The fake's reading model: it answers inline, with [`TEXT_OUTPUT`] and then
+/// [`data_output`], as the provider's OCR and transcription models do.
+pub const TEXT_MODEL: &str = "fake/image-to-text";
+/// The text the reading model answers with.
+pub const TEXT_OUTPUT: &str = "Invoice 4471 for Bioma Robotics\nTotal due: 1,284.50 USD";
+
+/// The data the reading model answers with, shaped like the provider's transcripts.
+pub fn data_output() -> Value {
+    json!({"duration": 6.08, "language": "en", "text": "Invoice 4471 is due on December 15th."})
+}
 /// What one run of any fake model costs, in US dollars: the quote for any input, and the
 /// bill.
 pub const PRICE_USD: f64 = 0.04;
@@ -113,6 +123,12 @@ pub fn registry() -> Vec<ModelEntry> {
             FAILING_MODEL,
             "text-to-image",
             "Fails every run.",
+            schema(&["prompt"]),
+        ),
+        model(
+            TEXT_MODEL,
+            "image-to-text",
+            "Reads an image and answers with its text and its data inline.",
             schema(&["prompt"]),
         ),
     ]
@@ -425,6 +441,13 @@ fn finish(state: &FakeState, prediction: &str) -> Option<Held> {
         if entry.prediction.model.as_str() == FAILING_MODEL {
             entry.prediction.status = "failed".into();
             entry.prediction.error = Some("the fake model always fails".into());
+        } else if entry.prediction.model.as_str() == TEXT_MODEL {
+            entry.prediction.status = "completed".into();
+            entry.prediction.outputs = vec![
+                PredictionOutput::Text(TEXT_OUTPUT.into()),
+                PredictionOutput::Data(data_output()),
+            ];
+            entry.prediction.execution_time = Some(0.5);
         } else {
             entry.prediction.status = "completed".into();
             let extension = if entry.prediction.model.as_str() == LARGE_MODEL {
@@ -438,7 +461,7 @@ fn finish(state: &FakeState, prediction: &str) -> Option<Held> {
                 prediction,
                 &format!("output-0.{extension}"),
             ]);
-            entry.prediction.outputs = vec![url.to_string()];
+            entry.prediction.outputs = vec![url.to_string().into()];
             entry.prediction.execution_time = Some(1.5);
         }
         entry.billed = true;
@@ -1011,11 +1034,12 @@ mod tests {
             assert_eq!(finished.data.status, "completed");
             assert_eq!(
                 finished.data.outputs,
-                [fake
-                    .base()
-                    .join(&format!("outputs/{id}/output-0.png"))
-                    .unwrap()
-                    .to_string()]
+                [PredictionOutput::Text(
+                    fake.base()
+                        .join(&format!("outputs/{id}/output-0.png"))
+                        .unwrap()
+                        .to_string()
+                )]
             );
             fake.stop.cancel();
             let server = fake.server.lock().unwrap().take().unwrap();

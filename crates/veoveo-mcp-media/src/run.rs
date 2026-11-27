@@ -49,7 +49,7 @@ use crate::{
         BillingOutcome, ProviderClient, ProviderError, billing_key, billing_provider,
         cancel_prediction, check_billing, check_status, generation_key, generation_provider,
         prediction_of,
-        wire::{Outcome, Prediction},
+        wire::{Outcome, OutputForm, Prediction, PredictionOutput},
     },
     store::{MediaStore, MediaStoreError, stored_tenant},
 };
@@ -532,11 +532,11 @@ async fn attempt(ctx: &TaskContext, media: &MediaWork) -> anyhow::Result<TaskTra
     })
     .await?;
     let mut outputs = Vec::with_capacity(prediction.outputs.len());
-    for (index, url) in prediction.outputs.iter().enumerate() {
+    for (index, output) in prediction.outputs.iter().enumerate() {
         let key = StepKey::parse(format!("output-{index}"))?;
         let stored = ctx
             .step(&key, |_| {
-                store_output(ctx, media, task_id, &prediction, index, url)
+                store_output(ctx, media, task_id, &prediction, index, output)
             })
             .await;
         match stored {
@@ -715,6 +715,9 @@ fn media_type(response: &reqwest::Response, url: &Url) -> MediaType {
                 "mp3" => "audio/mpeg",
                 "wav" => "audio/wav",
                 "glb" => "model/gltf-binary",
+                "md" => "text/markdown",
+                "txt" => "text/plain",
+                "json" => "application/json",
                 _ => return None,
             }
             .to_owned(),
@@ -759,18 +762,95 @@ fn output_name(url: &Url, index: usize) -> ArtifactName {
         })
 }
 
-/// Fetch one output and stream it into Artifact for the run's caller. The fetch is
-/// bounded in time and size and reaches only allowed hosts, and no output is held in
-/// memory whole.
+/// Store one output in Artifact for the run's caller: a file the provider serves is
+/// fetched and streamed, and an inline output is stored as it came, text as
+/// `text/plain` and any other value as `application/json`.
 async fn store_output(
     ctx: &TaskContext,
     media: &MediaWork,
     task_id: TaskId,
     prediction: &Prediction,
     index: usize,
-    url: &str,
+    output: &PredictionOutput,
 ) -> anyhow::Result<GeneratedArtifact> {
-    let url = Url::parse(url).context("the provider named an output that is no URL")?;
+    let settings = &media.settings;
+    let (name, media_type, body) = match output.form() {
+        OutputForm::File(url) => fetch_output(media, &url, index).await?,
+        OutputForm::Text(text) => inline_output(
+            settings,
+            index,
+            "txt",
+            "text/plain",
+            text.as_bytes().to_vec(),
+        )?,
+        OutputForm::Data(value) => inline_output(
+            settings,
+            index,
+            "json",
+            "application/json",
+            serde_json::to_vec(value).context("encoding the output")?,
+        )?,
+    };
+    let mut metadata = Map::new();
+    metadata.insert("taskId".into(), json!(task_id.to_string()));
+    metadata.insert("predictionId".into(), json!(prediction.id.as_str()));
+    metadata.insert("modelId".into(), json!(prediction.model.as_str()));
+    metadata.insert("outputIndex".into(), json!(index));
+    let labels = ArtifactLabels::new(ctx.task().owner.data_labels.clone())
+        .map_err(|error| anyhow!("the run's labels: {error}"))?;
+    let artifacts = ArtifactClient::new(ctx.client()?, media.http.clone());
+    let mut upload = artifacts
+        .upload(name, media_type.clone(), body)
+        .max_size(ObjectSize::new(settings.output_max_bytes).map_err(|error| anyhow!("{error}"))?)
+        .idempotency_key(
+            IdempotencyKey::parse(format!("media:{task_id}:output:{index}"))
+                .map_err(|error| anyhow!("{error}"))?,
+        )
+        .labels(labels)
+        .metadata(ArtifactMetadataMap::new(metadata).map_err(|error| anyhow!("{error}"))?);
+    if let Some(days) = settings.output_retention {
+        upload = upload.retention(days);
+    }
+    let record = upload.await.context("storing the output in Artifact")?;
+    Ok(GeneratedArtifact {
+        index: u32::try_from(index).unwrap_or(u32::MAX),
+        artifact_uri: ArtifactResource::artifact(record.artifact_id)
+            .to_uri()
+            .map_err(|error| anyhow!("{error}"))?,
+        media_type: media_type.as_str().to_owned(),
+        size: record.size.map(ObjectSize::bytes),
+    })
+}
+
+/// An inline output as an upload: its bytes, named `output-{index}.{extension}`, within
+/// the output bound.
+fn inline_output(
+    settings: &RunSettings,
+    index: usize,
+    extension: &str,
+    media_type: &str,
+    bytes: Vec<u8>,
+) -> anyhow::Result<(ArtifactName, MediaType, UploadBody)> {
+    if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > settings.output_max_bytes {
+        return Err(anyhow!(
+            "the output exceeds {} bytes",
+            settings.output_max_bytes
+        ));
+    }
+    let name = ArtifactName::parse(format!("output-{index}.{extension}"))
+        .map_err(|error| anyhow!("{error}"))?;
+    let media_type = MediaType::parse(media_type).map_err(|error| anyhow!("{error}"))?;
+    Ok((name, media_type, UploadBody::bytes(bytes)))
+}
+
+/// Fetch a file output for streaming into Artifact. The fetch is bounded in time and
+/// size and reaches only allowed hosts, and no output is held in memory whole.
+async fn fetch_output(
+    media: &MediaWork,
+    url: &Url,
+    index: usize,
+) -> anyhow::Result<(ArtifactName, MediaType, UploadBody)> {
+    let url = url.clone();
     let settings = &media.settings;
     let (_, with_port) =
         authority(&url).ok_or_else(|| anyhow!("the output's URL names no host"))?;
@@ -809,35 +889,7 @@ async fn store_output(
             .bytes_stream()
             .map_err(|error| io::Error::other(error.without_url())),
     );
-    let mut metadata = Map::new();
-    metadata.insert("taskId".into(), json!(task_id.to_string()));
-    metadata.insert("predictionId".into(), json!(prediction.id.as_str()));
-    metadata.insert("modelId".into(), json!(prediction.model.as_str()));
-    metadata.insert("outputIndex".into(), json!(index));
-    let labels = ArtifactLabels::new(ctx.task().owner.data_labels.clone())
-        .map_err(|error| anyhow!("the run's labels: {error}"))?;
-    let artifacts = ArtifactClient::new(ctx.client()?, media.http.clone());
-    let mut upload = artifacts
-        .upload(name, media_type.clone(), body)
-        .max_size(ObjectSize::new(settings.output_max_bytes).map_err(|error| anyhow!("{error}"))?)
-        .idempotency_key(
-            IdempotencyKey::parse(format!("media:{task_id}:output:{index}"))
-                .map_err(|error| anyhow!("{error}"))?,
-        )
-        .labels(labels)
-        .metadata(ArtifactMetadataMap::new(metadata).map_err(|error| anyhow!("{error}"))?);
-    if let Some(days) = settings.output_retention {
-        upload = upload.retention(days);
-    }
-    let record = upload.await.context("storing the output in Artifact")?;
-    Ok(GeneratedArtifact {
-        index: u32::try_from(index).unwrap_or(u32::MAX),
-        artifact_uri: ArtifactResource::artifact(record.artifact_id)
-            .to_uri()
-            .map_err(|error| anyhow!("{error}"))?,
-        media_type: media_type.as_str().to_owned(),
-        size: record.size.map(ObjectSize::bytes),
-    })
+    Ok((name, media_type, body))
 }
 
 /// Run Media's generations on `worker` until `stop`.

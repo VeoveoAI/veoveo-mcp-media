@@ -76,9 +76,11 @@ fn server_config() -> ServerConfig {
 }
 
 /// What the server is and which skills say how to use it.
-const INSTRUCTIONS: &str = "Media generates images, video, audio and 3D with provider \
-     models, for a cost, and stores each output as an Artifact of the person. Its skills \
-     say how: skill://media/generate-media/SKILL.md and skill://media/review-a-run/SKILL.md.";
+const INSTRUCTIONS: &str = "Media runs provider models that generate images, video, \
+     audio and 3D or read text from images, audio and video, for a cost, and stores each \
+     output as an Artifact of the person. Running a model, media__run, needs a role that \
+     allows billed tools; a person without one sees only the catalog. Its skills say how: \
+     skill://media/generate-media/SKILL.md and skill://media/review-a-run/SKILL.md.";
 
 #[cfg(test)]
 mod tests {

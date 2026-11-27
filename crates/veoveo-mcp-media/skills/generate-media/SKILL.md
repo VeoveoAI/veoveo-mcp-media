@@ -1,6 +1,6 @@
 ---
 name: generate-media
-description: Generate images, video, audio or 3D with a provider model, from choosing the model and reading its input schema to running it as a Task and finding its outputs in Artifact. Use whenever a task asks to create or edit media.
+description: Generate images, video, audio or 3D, or read text from images, audio and video (OCR, transcription, captions), with a provider model, from choosing the model and reading its input schema to running it as a Task and finding its outputs in Artifact. Use whenever a task asks to create or edit media or to extract text from it.
 ---
 
 # Generate media
@@ -8,10 +8,16 @@ description: Generate images, video, audio or 3D with a provider model, from cho
 A run costs money: choose the model deliberately and check the input against its schema
 before you start it.
 
+`media__run` is listed only for a person whose role allows billed tools. If you see
+`media__models` and `media__model_schema` but no `media__run`, the person cannot start
+runs: tell them to ask their administrator for a role that allows billed tools. No other
+tool runs a model.
+
 ## Choose a model
 
 1. Call `media__models`, or read `media://models`, with `filters.query` for what you
-   want and `filters.type` for the output (image, video, audio or 3D); continue with
+   want and `filters.type` for the kind of model, such as `text-to-image`, `image-to-video`,
+   `image-to-text` (OCR, captions) or `speech-to-text`; continue with
    `nextCursor` as `cursor`, keeping the same filters and limit. Each model names its
    type, a description and, when the provider publishes one, its base price of one run.
 2. For each candidate, call `media__model_schema` with its `model`, or read
@@ -23,7 +29,9 @@ before you start it.
 ## Run it
 
 1. Draft the `input` object to satisfy the schema exactly: required fields, enumerations,
-   ranges and URL fields that must be reachable by the provider.
+   ranges and URL fields that must be reachable by the provider. For an artifact, sign its
+   download with `artifact__create_download` right before the run and pass the `url`: it
+   lives 5 minutes.
 2. Call `media__run` with `model` and `input` as a Task (call it with Task support). Follow
    the Task's status until it finishes; a refused input fails at once with the schema's
    reason.
@@ -33,6 +41,9 @@ before you start it.
 ## The outputs
 
 Every output is an artifact owned by the person you work for, private to them until
-shared, with the run in its provenance. Fetch it with `artifact__create_download` (skill
+shared, with the run in its provenance. A file the model makes keeps its own type, such as
+`image/png` or `text/markdown`; text a model answers with inline is stored as
+`text/plain`, and data it answers with inline, such as a transcript with its language or a
+document's layout, as `application/json`. Fetch it with `artifact__create_download` (skill
 `skill://artifact/download-an-artifact/SKILL.md`) and share it with
 `artifact__grant_artifact` (skill `skill://artifact/share-an-artifact/SKILL.md`).

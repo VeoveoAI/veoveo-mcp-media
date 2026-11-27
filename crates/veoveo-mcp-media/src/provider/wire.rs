@@ -42,7 +42,7 @@ pub struct Prediction {
     pub id: MediaPredictionId,
     pub model: MediaModelId,
     #[serde(default)]
-    pub outputs: Vec<String>,
+    pub outputs: Vec<PredictionOutput>,
     /// The prediction's authoritative status endpoint.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub urls: Option<PredictionUrls>,
@@ -57,6 +57,48 @@ pub struct Prediction {
         skip_serializing_if = "Option::is_none"
     )]
     pub execution_time: Option<f64>,
+}
+
+/// One entry of a prediction's outputs as the provider reports it: a string, which names a
+/// file the provider serves or is inline text, or any other JSON value, which is inline
+/// data such as a transcript or a document's layout. It serializes back exactly as the
+/// provider sent it, so a stored report reads the same.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum PredictionOutput {
+    Text(String),
+    Data(Value),
+}
+
+/// What one output is, and so how Media stores it.
+#[derive(Debug, Clone, PartialEq)]
+pub enum OutputForm<'a> {
+    /// A file the provider serves at an `http` or `https` URL.
+    File(url::Url),
+    /// Text the provider returned inline.
+    Text(&'a str),
+    /// Any other value the provider returned inline.
+    Data(&'a Value),
+}
+
+impl PredictionOutput {
+    /// A string that parses as an absolute `http` or `https` URL is a file to fetch; any
+    /// other string is text, and any other value is data.
+    pub fn form(&self) -> OutputForm<'_> {
+        match self {
+            Self::Text(text) => match url::Url::parse(text) {
+                Ok(url) if matches!(url.scheme(), "http" | "https") => OutputForm::File(url),
+                _ => OutputForm::Text(text),
+            },
+            Self::Data(value) => OutputForm::Data(value),
+        }
+    }
+}
+
+impl From<String> for PredictionOutput {
+    fn from(value: String) -> Self {
+        Self::Text(value)
+    }
 }
 
 /// A documented outcome of a prediction. Any other status settles nothing.
@@ -237,6 +279,42 @@ mod tests {
             .unwrap();
             assert_eq!(prediction.outcome(), outcome, "{status:?}");
         }
+    }
+
+    #[test]
+    fn outputs_are_files_text_or_data_and_serialize_as_the_provider_sent_them() {
+        // The shapes the provider answered on 2026-11-27: paddle-ocr's Markdown file,
+        // paddle-ocr's JSON layout and openai-whisper-turbo's transcript, inline.
+        let wire = serde_json::json!({
+            "id": "p-1", "model": "m/x", "status": "completed",
+            "outputs": [
+                "https://cdn.example/output/a.md",
+                {"duration": 6.08, "language": "en", "text": "Invoice 4471 is due."},
+                "plain text that is no URL",
+                "mailto:someone@example.com",
+                [1, 2],
+                null
+            ]
+        });
+        let prediction: Prediction = serde_json::from_value(wire.clone()).unwrap();
+        assert_eq!(
+            serde_json::to_value(&prediction).unwrap()["outputs"],
+            wire["outputs"]
+        );
+        let forms: Vec<_> = prediction
+            .outputs
+            .iter()
+            .map(PredictionOutput::form)
+            .collect();
+        assert_eq!(
+            forms[0],
+            OutputForm::File(url::Url::parse("https://cdn.example/output/a.md").unwrap())
+        );
+        assert_eq!(forms[1], OutputForm::Data(&wire["outputs"][1]));
+        assert_eq!(forms[2], OutputForm::Text("plain text that is no URL"));
+        assert_eq!(forms[3], OutputForm::Text("mailto:someone@example.com"));
+        assert_eq!(forms[4], OutputForm::Data(&wire["outputs"][4]));
+        assert_eq!(forms[5], OutputForm::Data(&Value::Null));
     }
 
     #[test]
