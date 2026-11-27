@@ -35,7 +35,7 @@ use veoveo_mcp_media::{
     },
     fake::{
         FAILING_MODEL, FakeObservation, IMAGE_BYTES, IMAGE_MODEL, LARGE_BYTES, LARGE_MODEL,
-        TEXT_MODEL, TEXT_OUTPUT, data_output, output_byte,
+        TEXT_MODEL, TEXT_OUTPUT, data_output, output_byte, registry,
     },
     mcp::identity,
     predictions::Prediction,
@@ -609,7 +609,7 @@ async fn a_run_without_tasks_support_is_refused_before_any_work() {
                 .as_array()
                 .unwrap()
                 .len(),
-            3,
+            registry().len(),
             "{models}"
         );
         let schema = harness
@@ -670,7 +670,7 @@ async fn a_caller_without_the_run_permission_starts_nothing() {
                 .as_array()
                 .unwrap()
                 .len(),
-            3,
+            registry().len(),
             "{models}"
         );
     })
@@ -1021,7 +1021,10 @@ async fn model_tool_pages_the_synthetic_registry_and_refuses_changed_selection()
             )
             .await;
         let second = &second["result"]["structuredContent"];
-        assert_eq!(second["items"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            second["items"].as_array().unwrap().len(),
+            registry().len() - 2
+        );
         assert!(second["nextCursor"].is_null());
         let ids: Vec<_> = first["items"]
             .as_array()
