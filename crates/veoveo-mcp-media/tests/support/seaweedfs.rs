@@ -37,7 +37,7 @@ impl TestSeaweedFs {
     /// one before SeaweedFS binds it; SeaweedFS then exits, and the fixture starts it
     /// again on other ports, at most three times.
     pub async fn start() -> Self {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = veoveo_hub_sdk::tls::install();
         let dir = std::env::temp_dir().join(format!("media-seaweedfs-{}", uuid::Uuid::now_v7()));
         std::fs::create_dir_all(dir.join("data")).expect("SeaweedFS data directory");
         let identities = serde_json::json!({

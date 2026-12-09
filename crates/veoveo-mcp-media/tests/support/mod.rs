@@ -217,7 +217,7 @@ pub async fn harness_for(
     public_origin: Option<url::Url>,
     granted: Vec<veoveo_types::PermissionName>,
 ) -> Harness {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = veoveo_hub_sdk::tls::install();
     let db = TestDb::new().await;
     // pgvector in `_extensions`, as the installation's bootstrap creates it, for
     // Artifact's knowledge columns.

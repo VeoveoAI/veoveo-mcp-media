@@ -886,7 +886,7 @@ mod tests {
 
     #[tokio::test]
     async fn api_bearer_is_exact_and_does_not_gate_controls_or_outputs() {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = veoveo_hub_sdk::tls::install();
         let fake = FakeProvider::start(FakeProviderConfig {
             listen: "127.0.0.1:0".parse().unwrap(),
             advertised_base: None,
@@ -985,7 +985,7 @@ mod tests {
 
     #[tokio::test]
     async fn prediction_status_and_output_links_use_the_advertised_origin() {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = veoveo_hub_sdk::tls::install();
         let http = reqwest::Client::builder()
             .timeout(Duration::from_secs(5))
             .build()

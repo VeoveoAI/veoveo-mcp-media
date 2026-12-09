@@ -348,7 +348,7 @@ mod tests {
 
     #[tokio::test]
     async fn errors_name_no_url_or_secret() {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = veoveo_hub_sdk::tls::install();
         // Nothing listens on this port once the listener is dropped.
         let address = std::net::TcpListener::bind("127.0.0.1:0")
             .unwrap()
