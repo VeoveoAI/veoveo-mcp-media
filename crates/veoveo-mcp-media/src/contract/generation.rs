@@ -62,7 +62,7 @@ impl PredictionStatus {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Vocabulary)]
 pub enum CompletionMode {
     /// The provider posts its signed webhook to the run's callback under the
-    /// installation's public origin.
+    /// deployment's public base.
     Events,
     /// Media reads the prediction's status endpoint on a bounded schedule.
     Checks,

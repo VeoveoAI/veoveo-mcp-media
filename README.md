@@ -54,12 +54,11 @@ CARGO_TARGET_DIR=<empty directory> cargo sqlx prepare --workspace -- --all-targe
 The server takes the registration settings every server takes (`VEOVEO_PUBLIC_BASE_URL`,
 `VEOVEO_HUB_ISSUER`, `VEOVEO_REGISTRATION_SECRET`, `VEOVEO_KEY_DIRECTORY`) and its
 provider settings: `MEDIA_PROVIDER_URL`, which has no default, `MEDIA_PROVIDER_API_KEY`
-and `MEDIA_PROVIDER_WEBHOOK_SECRET`. The installation's public origin,
-`VEOVEO_PUBLIC_ORIGIN` such as `https://veoveo.example.com`, holds every server under
-its own path and selects webhook completion; without it a run sends no webhook and
-checks the provider's status endpoint.
-It listens on port 8802 and serves MCP at `{public_base_url}/media/mcp` and the
-provider's callbacks at `{public_origin}/media/operations/{operation_id}/{token}`.
+and `MEDIA_PROVIDER_WEBHOOK_SECRET`. Set `MEDIA_COMPLETION=webhook` to use provider
+webhooks at `{public_base}/operations/{operation_id}/{token}`, where the Hub issues
+the deployment's public base at registration. Webhook mode requires an HTTPS base.
+The default `status-checks` mode sends no webhook and checks the provider's status
+endpoint. Media listens on port 8802 and serves MCP at `{public_base_url}/media/mcp`.
 
 ## Gate
 
@@ -107,7 +106,7 @@ and Media's own signing key persists in its UID 10001 state volume. Inventory an
 adopt an existing registration key before generating another. The service applies
 its own schema migrations using the login issued at registration.
 
-For the native fake-provider slice, leave `VEOVEO_PUBLIC_ORIGIN` unset. The separate
+For the native fake-provider slice, use `MEDIA_COMPLETION=status-checks`. The separate
 `vv-services/media-provider` fixture listens on loopback port 8803 behind its native
 service exposure in `bearer-passthrough` mode. Set
 `MEDIA_FAKE_PROVIDER_ADVERTISED_BASE` (CLI `--advertised-base`) to the exact returned

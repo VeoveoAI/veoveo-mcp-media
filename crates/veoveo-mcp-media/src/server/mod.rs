@@ -13,7 +13,7 @@ use clap::Parser;
 use tokio_util::sync::CancellationToken;
 use veoveo_hub_sdk::{
     TelemetryGuard,
-    durable_tasks::{CallbackUrls, DurableTasks, TaskWorker},
+    durable_tasks::{DurableTasks, TaskWorker},
     hosting::{Hosted, HostedServer, ServerCalls, operations::operation_callbacks},
     init_server_telemetry,
     subscriptions::SubscriptionHub,
@@ -121,6 +121,9 @@ async fn serve(
     provider: ProviderClient,
     http: reqwest::Client,
 ) -> Result<()> {
+    let public_base = registration.public_base();
+    let callbacks = args.callbacks(public_base)?;
+    let deployment = deployment.clone().with_public_base(public_base.cloned());
     let grant = registration
         .database()
         .context("the Hub issued no database login for Media")?;
@@ -151,20 +154,13 @@ async fn serve(
     let calls = ServerCalls::discover(registration, hub.metadata, hub.key, hub.http.clone())
         .await
         .context("discovering the Hub's token endpoint")?;
-    let settings = Arc::new(args.run_settings(deployment)?);
+    let settings = Arc::new(args.run_settings()?);
     let work = MediaWork::new(store.clone(), catalog.clone(), provider, http, settings)?;
     let mut worker = TaskWorker::new(runtime.clone()).calls(calls).usage(usage);
-    // The installation's public origin selects webhook completion, with callback URLs
-    // under Media's path on it; without one, runs send no callback URL and check the
-    // provider's status endpoint.
-    match deployment.origin() {
-        Some(origin) => {
+    match callbacks {
+        Some(callbacks) => {
             tracing::info!("runs complete through the provider's webhooks");
-            worker = worker.callbacks(
-                CallbackUrls::new(origin.url().clone(), crate::server()).map_err(|_| {
-                    anyhow::anyhow!("the public origin cannot carry Media's callback paths")
-                })?,
-            );
+            worker = worker.callbacks(callbacks);
         }
         None => tracing::info!("runs complete through bounded status checks"),
     }
@@ -189,7 +185,7 @@ async fn serve(
     let mut working = tokio::spawn(run::work(worker, work, stop.clone()));
 
     let hosted = HostedServer::for_domain::<MediaMcp>()
-        .deployment(deployment, args.allow_loopback_hosts)?
+        .deployment(&deployment, args.allow_loopback_hosts)?
         .allowed_hosts(args.allowed_hosts.iter().cloned())
         .internal_trust(registration.access_tokens(), hub.http)?
         .handler(move || {

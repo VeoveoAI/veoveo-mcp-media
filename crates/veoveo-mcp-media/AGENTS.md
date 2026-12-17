@@ -25,10 +25,9 @@ cost in core's usage ledger.
   installation run the fake provider from the `testing` feature. Only
   `tests/provider_qualification.rs` reaches the real provider, ignored by default and
   gated by `MEDIA_PROVIDER_QUALIFICATION=1`; it is never part of the gate.
-- The installation chooses a run's completion: its public origin, `VEOVEO_PUBLIC_ORIGIN`,
-  selects the provider's webhooks to `{origin}/media/operations/{operation_id}/{token}`,
-  and its absence bounded checks of the prediction's status endpoint. Never fall back from one to the other, and never call a status endpoint
-  off the provider's origin.
+- The installation chooses a run's completion with `MEDIA_COMPLETION`. Webhooks
+  need the deployment's HTTPS public base from Hub registration. Status checks are
+  bounded and stay on the provider's origin. A run keeps the mode it dispatched with.
 - A run reaches the provider only through `ctx.operation(..).dispatch`, which records
   the operation before the call. A dispatch that may have reached the provider waits
   for its webhook and never submits again. Nothing checks for cancellation between the

@@ -80,9 +80,8 @@ impl UsageKinds for MediaUsage {
     }
 }
 
-/// How a run learns its generation's outcome. The installation's configuration chooses
-/// it: a public origin selects webhooks to Media's callback path on it, and its absence
-/// selects bounded status checks. Media never falls back from one to the other.
+/// How a run learns its generation's outcome. The installation chooses webhooks
+/// routed through the Hub or bounded status checks.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum RunCompletion {
     /// The provider posts the outcome to the run's callback URL.

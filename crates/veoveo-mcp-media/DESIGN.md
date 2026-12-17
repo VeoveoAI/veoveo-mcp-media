@@ -87,8 +87,8 @@ the exact metadata/key/Hub authority. Its private database grant is retained onl
 that same verified registration. Missing or expired registration requires fresh
 trusted scoped admission; no global initial credential fallback is used. Independent
 deployments cannot claim/recover each other's Core Tasks despite an explicitly shared
-logical domain schema. This does not qualify multi-deployment public provider callback
-routing; the current installation-routed callback path still needs a separate proof.
+logical domain schema. Qualify provider delivery to each deployment separately from
+the MCP and Task identity checks.
 
 ## MCP Surface
 
@@ -192,8 +192,8 @@ one to the other:
 
 | Configuration | Completion |
 |---|---|
-| `VEOVEO_PUBLIC_ORIGIN` set | Events. The installation's public origin holds every server under its own path, and the submission names `{origin}/media/operations/{operation_id}/{token}` as the webhook, such as `https://veoveo.example.com/media/operations/…`. The routes declare the callback prefix, `/media/operations/`, as the SDK's operation callbacks, a public route with the SDK's event body limit and request rate, so the registration and Discover name it and the Hub routes it. The callback route checks the signature and the signing time, the runtime matches the token's digest and stores each event once, and the first final event wins. |
-| `VEOVEO_PUBLIC_ORIGIN` unset | Checks. The submission names no webhook. Media checks the prediction's status endpoint, the provider's `urls.get`, first after 3 seconds, then every 3 seconds growing by a quarter each time, at most 40 times before the deadline. A status endpoint off the provider's origin is never called. |
+| `MEDIA_COMPLETION=webhook` | Events. The submission names `{public_base}/operations/{operation_id}/{token}` as the webhook. The Hub issues the deployment's HTTPS public base at registration and routes the callback to that deployment. Media requires that base at startup and admits its authority for callback requests. The SDK's declaration of `/media/operations/` supplies the Hub's event body and rate limits. The callback route checks the signature and signing time. The runtime matches the token's digest and stores each event once, and the first final event wins. |
+| `MEDIA_COMPLETION=status-checks` (default) | Checks. The submission names no webhook. Media checks the prediction's status endpoint, the provider's `urls.get`, first after 3 seconds, then every 3 seconds growing by a quarter each time, at most 40 times before the deadline. A status endpoint off the provider's origin is never called. |
 
 A prediction names its completion, `events` or `checks`, once the run reached the
 provider; the run's operation records the mode it was dispatched with, so a run
@@ -344,7 +344,7 @@ signs the client assertions of its token exchanges.
 | `VEOVEO_HUB_ISSUER`, `VEOVEO_REGISTRATION_SECRET`, `VEOVEO_KEY_DIRECTORY` | Registration with the Hub |
 | `MEDIA_PROVIDER_URL` | The provider's API origin; required |
 | `MEDIA_PROVIDER_API_KEY`, `MEDIA_PROVIDER_WEBHOOK_SECRET` | The provider's API key and webhook secret |
-| `VEOVEO_PUBLIC_ORIGIN` | The installation's public `https` origin, which joins Media's SDK deployment: Media accepts requests for its host, the provider reaches Media's callback path under it, and setting it selects events completion |
+| `MEDIA_COMPLETION` | `webhook` uses the Hub's HTTPS public base for this deployment and requires that base at startup. `status-checks` uses bounded provider status checks and is the default. |
 | `MEDIA_OUTPUT_HOSTS` | The hosts outputs may come from, beside the provider's own |
 | `MEDIA_OUTPUT_MAX_BYTES`, `MEDIA_GENERATION_TIMEOUT_SECS`, `MEDIA_RUN_RETENTION_DAYS`, `MEDIA_OUTPUT_RETENTION_DAYS` | Output bound, generation deadline, run retention and output retention |
 

@@ -4,10 +4,14 @@
 //! provider it calls.
 use std::{collections::BTreeSet, path::PathBuf, time::Duration};
 
-use clap::Parser;
+use anyhow::{Context, ensure};
+use clap::{Parser, ValueEnum};
 use secrecy::SecretString;
 use url::Url;
-use veoveo_hub_sdk::{PublicDeployment, PublicOrigin, parse_allowed_host_authority};
+use veoveo_hub_sdk::{
+    PublicDeployment, durable_tasks::CallbackUrls, parse_allowed_host_authority,
+    registration::PublicBase,
+};
 use veoveo_mcp_artifact::contract::RetentionDays;
 
 use crate::run::{RunCompletion, RunSettings};
@@ -26,14 +30,10 @@ pub(super) struct Args {
     /// `{public_base_url}/media/mcp` and registers that URL.
     #[arg(long, env = "VEOVEO_PUBLIC_BASE_URL")]
     pub public_base_url: String,
-    /// The installation's public origin, under which every server lives at its own path,
-    /// such as `https://veoveo.example.com`. It joins Media's deployment, which admits its
-    /// host, and setting it selects webhook completion with callback URLs
-    /// `{origin}/media/operations/{operation_id}/{token}`; without it, a run sends no
-    /// callback URL and completes through bounded checks of the provider's status
-    /// endpoint.
-    #[arg(long, env = "VEOVEO_PUBLIC_ORIGIN")]
-    pub public_origin: Option<PublicOrigin>,
+    /// How a run learns its result. Webhooks require the deployment's HTTPS public
+    /// base from the Hub registration. Status checks send no webhook URL.
+    #[arg(long, env = "MEDIA_COMPLETION", value_enum, default_value_t = Completion::StatusChecks)]
+    completion: Completion,
     /// The Hub's RFC 8414 issuer; registration discovers its endpoint from there.
     #[arg(
         long,
@@ -115,27 +115,50 @@ pub(super) struct Args {
     pub allowed_hosts: Vec<String>,
 }
 
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum Completion {
+    Webhook,
+    StatusChecks,
+}
+
 impl Args {
     pub fn public_deployment(&self) -> anyhow::Result<PublicDeployment> {
-        Ok(PublicDeployment::new(&self.public_base_url)?.with_origin(self.public_origin.clone()))
+        PublicDeployment::new(&self.public_base_url)
+    }
+
+    pub fn callbacks(
+        &self,
+        public_base: Option<&PublicBase>,
+    ) -> anyhow::Result<Option<CallbackUrls>> {
+        match self.completion {
+            Completion::Webhook => {
+                let base =
+                    public_base.context("MEDIA_COMPLETION=webhook requires a Hub public base")?;
+                ensure!(
+                    base.url().scheme() == "https",
+                    "MEDIA_COMPLETION=webhook requires an HTTPS Hub public base"
+                );
+                Ok(Some(CallbackUrls::at_public_base(base, crate::server())))
+            }
+            Completion::StatusChecks => Ok(None),
+        }
     }
 
     pub fn run_retention(&self) -> Duration {
         Duration::from_secs(u64::from(self.run_retention_days.max(1)) * 24 * 60 * 60)
     }
 
-    /// How runs wait, store outputs and reconcile bills. The deployment's public origin
-    /// selects webhook completion, and its absence status checks.
-    pub fn run_settings(&self, deployment: &PublicDeployment) -> anyhow::Result<RunSettings> {
+    /// How runs wait, store outputs and reconcile bills.
+    pub fn run_settings(&self) -> anyhow::Result<RunSettings> {
         let output_retention = self
             .output_retention_days
             .map(RetentionDays::new)
             .transpose()
             .map_err(|error| anyhow::anyhow!("MEDIA_OUTPUT_RETENTION_DAYS: {error}"))?;
         Ok(RunSettings {
-            completion: match deployment.origin() {
-                Some(_) => RunCompletion::Events,
-                None => RunCompletion::status_checks(),
+            completion: match self.completion {
+                Completion::Webhook => RunCompletion::Events,
+                Completion::StatusChecks => RunCompletion::status_checks(),
             },
             generation_timeout: Duration::from_secs(self.generation_timeout_secs.max(60)),
             output_max_bytes: self.output_max_bytes,
@@ -196,48 +219,56 @@ mod tests {
             args.provider_url.as_ref().unwrap().as_str(),
             "http://127.0.0.1:8803/"
         );
-        let settings = args
-            .run_settings(&args.public_deployment().unwrap())
-            .unwrap();
+        let settings = args.run_settings().unwrap();
         assert!(settings.output_hosts.is_empty());
         assert_eq!(args.port, 8802);
     }
 
     #[test]
-    fn a_public_origin_selects_webhooks_and_its_absence_status_checks() {
+    fn webhook_completion_uses_the_deployments_public_base() {
+        use veoveo_task::{CallbackToken, StepOperationId};
+
         let checked = args(&["--provider-url", "http://127.0.0.1:8803"]).unwrap();
-        let deployment = checked.public_deployment().unwrap();
-        assert_eq!(deployment.origin(), None);
+        let base = PublicBase::parse(
+            "https://veoveo.example.com/instances/019a5b30-0000-7000-8000-000000000001/media",
+        )
+        .unwrap();
+        assert!(checked.callbacks(Some(&base)).unwrap().is_none());
         assert_eq!(
-            checked.run_settings(&deployment).unwrap().completion,
+            checked.run_settings().unwrap().completion,
             RunCompletion::status_checks()
         );
         let webhooks = args(&[
             "--provider-url",
             "http://127.0.0.1:8803",
-            "--public-origin",
-            "https://veoveo.example.com",
+            "--completion",
+            "webhook",
         ])
         .unwrap();
-        let deployment = webhooks.public_deployment().unwrap();
         assert_eq!(
-            veoveo_hub_sdk::public_allowed_hosts(&deployment, false),
+            veoveo_hub_sdk::public_allowed_hosts(
+                &webhooks
+                    .public_deployment()
+                    .unwrap()
+                    .with_public_base(Some(base.clone())),
+                false
+            ),
             vec!["vv-mcp-media.internal:8802", "veoveo.example.com"]
         );
         assert_eq!(
-            webhooks.run_settings(&deployment).unwrap().completion,
+            webhooks.run_settings().unwrap().completion,
             RunCompletion::Events
         );
-        assert!(
-            args(&[
-                "--provider-url",
-                "http://127.0.0.1:8803",
-                "--public-origin",
-                "http://veoveo.example.com",
-            ])
-            .is_err(),
-            "the public origin is an https origin"
+        let operation = StepOperationId::new();
+        let token = CallbackToken::parse(&"A".repeat(43)).unwrap();
+        let callbacks = webhooks.callbacks(Some(&base)).unwrap().unwrap();
+        assert_eq!(
+            callbacks.operation(operation, &token).as_str(),
+            format!("{base}/operations/{operation}/{}", token.expose())
         );
+        assert!(webhooks.callbacks(None).is_err());
+        let insecure = PublicBase::parse("http://127.0.0.1:8080/instances/test/media").unwrap();
+        assert!(webhooks.callbacks(Some(&insecure)).is_err());
     }
 
     #[test]
@@ -249,9 +280,7 @@ mod tests {
             "CDN.Example, other.example:8443",
         ])
         .unwrap();
-        let settings = args
-            .run_settings(&args.public_deployment().unwrap())
-            .unwrap();
+        let settings = args.run_settings().unwrap();
         assert_eq!(
             settings.output_hosts,
             BTreeSet::from(["cdn.example".to_owned(), "other.example:8443".to_owned()])
