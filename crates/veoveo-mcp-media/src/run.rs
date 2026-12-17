@@ -371,8 +371,8 @@ async fn attempt(ctx: &TaskContext, media: &MediaWork) -> anyhow::Result<TaskTra
         .record_run(tenant, task_id, &request.model, ctx.task().created_at)
         .await?;
     let generation = media.generation();
-    // Before the run reaches the provider: check its input, stop on a cancellation and
-    // reserve its estimated cost. A run resumed after its dispatch skips all three.
+    // Before submission, check the input, cancellation and the quote limit, then
+    // reserve the quoted cost. A run resumed after its dispatch skips these checks.
     let dispatched = ctx.runtime().operation(task_id, &generation.key).await?;
     if dispatched.is_none() {
         if let Err(failure) = admit(media, &request) {
@@ -414,6 +414,17 @@ async fn attempt(ctx: &TaskContext, media: &MediaWork) -> anyhow::Result<TaskTra
             Ok(()) => {}
             Err(TaskStop::Cancelled) => return Ok(TaskTransition::Cancelled),
             Err(stop) => return Err(stop.into()),
+        }
+        if let Some(limit) = request.max_quote_usd
+            && price > limit.get()
+        {
+            return Ok(fail(RunFailure::new(
+                RunFailureCode::QuoteLimitExceeded,
+                format!(
+                    "the provider quoted {price} USD for this input, above the {} USD limit",
+                    limit.get()
+                ),
+            )));
         }
         ctx.usage()?
             .estimate(MediaUsage::Generation, Quantity::whole(1))

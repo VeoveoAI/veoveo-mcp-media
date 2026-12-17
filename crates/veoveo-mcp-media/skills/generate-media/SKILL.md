@@ -33,8 +33,10 @@ tool runs a model.
    download with `artifact__create_download` right before the run and pass the `url`: it
    lives 5 minutes.
 2. Call `media__run` with `model` and `input` as a Task (call it with Task support). Follow
-   the Task's status until it finishes; a refused input fails at once with the schema's
-   reason.
+   the Task's status until it finishes. For a caller's per-run USD limit, set
+   `max_quote_usd` to that number, for example `0.05`. If the provider's quote for this
+   input exceeds the limit, the Task fails with `quote_limit_exceeded` before submitting a
+   generation. The final bill is reconciled separately after generation.
 3. The finished Task returns the Artifact address of each output, and its
    `ai.veoveo/usage` metadata holds the estimated and actual cost.
 

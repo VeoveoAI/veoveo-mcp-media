@@ -131,7 +131,8 @@ impl MediaPrompt {
                 let args: ModelSelectArgs = parse(self.name(), arguments)?;
                 format!(
                     "Choose a model and draft its run input for this goal, as the skill \
-                     skill://media/generate-media/SKILL.md says, without starting the run:\n\n\
+                     skill://media/generate-media/SKILL.md says, without starting the run. \
+                     Include max_quote_usd when the person gives a per-run limit in US dollars:\n\n\
                      Goal: {}\nMedia type: {}\nBudget guidance: {}",
                     args.goal,
                     args.media_type.as_deref().unwrap_or("not specified"),

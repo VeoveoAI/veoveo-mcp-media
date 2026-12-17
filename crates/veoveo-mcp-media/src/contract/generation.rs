@@ -23,6 +23,59 @@ pub struct RunRequest {
     pub model: MediaModelId,
     /// The model's input, which must satisfy the schema at `media://model/{+model_id}`.
     pub input: Map<String, Value>,
+    /// Maximum undiscounted provider quote for this input in US dollars.
+    #[serde(
+        default,
+        deserialize_with = "present_quote_limit",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "QuoteLimitUsd")]
+    pub max_quote_usd: Option<QuoteLimitUsd>,
+}
+
+/// A finite, non-negative quote limit in US dollars.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "f64")]
+pub struct QuoteLimitUsd(f64);
+
+impl QuoteLimitUsd {
+    pub const fn get(self) -> f64 {
+        self.0
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("the maximum quote must be a finite, non-negative number of US dollars")]
+pub struct InvalidQuoteLimit;
+
+impl TryFrom<f64> for QuoteLimitUsd {
+    type Error = InvalidQuoteLimit;
+
+    fn try_from(amount: f64) -> Result<Self, Self::Error> {
+        if amount.is_finite() && amount >= 0.0 {
+            Ok(Self(amount))
+        } else {
+            Err(InvalidQuoteLimit)
+        }
+    }
+}
+
+impl JsonSchema for QuoteLimitUsd {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "QuoteLimitUsd".into()
+    }
+
+    fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        let mut schema = f64::json_schema(generator);
+        schema.insert("minimum".into(), 0.into());
+        schema
+    }
+}
+
+fn present_quote_limit<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<QuoteLimitUsd>, D::Error> {
+    QuoteLimitUsd::deserialize(deserializer).map(Some)
 }
 
 /// Where a generation stands.
@@ -80,6 +133,8 @@ pub enum RunFailureCode {
     InvalidInput,
     /// The provider could not quote the run's price, so the run never reached it.
     PriceUnavailable,
+    /// The provider's quote exceeds the caller's limit, so no generation was submitted.
+    QuoteLimitExceeded,
     /// The provider refused the submission.
     ProviderRefused,
     /// The provider named a prediction that another run already holds.
@@ -183,9 +238,41 @@ mod tests {
             "generation_unresolved"
         );
         assert_eq!(
+            RunFailureCode::QuoteLimitExceeded.as_str(),
+            "quote_limit_exceeded"
+        );
+        assert_eq!(
             "output_not_stored".parse::<RunFailureCode>().unwrap(),
             RunFailureCode::OutputNotStored
         );
+    }
+
+    #[test]
+    fn quote_limit_has_a_nonnegative_numeric_schema_and_preserves_old_requests() {
+        let quote_schema = serde_json::to_value(schemars::schema_for!(QuoteLimitUsd)).unwrap();
+        assert_eq!(quote_schema["type"], "number");
+        assert_eq!(quote_schema["minimum"], 0);
+        assert!(QuoteLimitUsd::try_from(f64::NAN).is_err());
+        assert!(QuoteLimitUsd::try_from(f64::INFINITY).is_err());
+
+        let run_schema = serde_json::to_value(schemars::schema_for!(RunRequest)).unwrap();
+        assert!(run_schema["properties"]["max_quote_usd"].is_object());
+        assert!(
+            !run_schema["required"]
+                .as_array()
+                .unwrap()
+                .contains(&serde_json::json!("max_quote_usd"))
+        );
+
+        let original = serde_json::json!({"model":"test/image","input":{"prompt":"hello"}});
+        let decoded: RunRequest = serde_json::from_value(original.clone()).unwrap();
+        assert!(decoded.max_quote_usd.is_none());
+        assert_eq!(serde_json::to_value(decoded).unwrap(), original);
+        let mut capped = original;
+        capped["max_quote_usd"] = serde_json::json!(0.05);
+        let decoded: RunRequest = serde_json::from_value(capped.clone()).unwrap();
+        assert_eq!(decoded.max_quote_usd.unwrap().get(), 0.05);
+        assert_eq!(serde_json::to_value(decoded).unwrap(), capped);
     }
 
     #[test]

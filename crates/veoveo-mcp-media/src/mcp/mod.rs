@@ -122,7 +122,7 @@ static ROUTES: LazyLock<Routes<MediaMcp>> = LazyLock::new(|| {
             |domain, request, context| async move { domain.model_schema(request, context).await.map_err(Into::into) },
         )
         .task::<RunRequest, _, _>(
-            "Generate with a model as a Task. Input must satisfy its schema at `media://model/{+model_id}`. The finished Task returns Artifact addresses and carries cost in `ai.veoveo/usage`. Call with Task support.",
+            "Generate with a model as a Task. Input must satisfy its schema at `media://model/{+model_id}`. Set `max_quote_usd` to cap the provider's pre-dispatch quote in US dollars. The finished Task returns Artifact addresses and carries cost in `ai.veoveo/usage`. Call with Task support.",
             policy(GenerationsRun),
             |domain, request, context| async move { domain.run(request, context).await.map_err(Into::into) },
         );

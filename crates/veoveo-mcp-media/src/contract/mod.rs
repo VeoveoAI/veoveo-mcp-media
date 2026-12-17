@@ -19,8 +19,8 @@ pub use catalog::{
 pub use collections::{PredictionCollection, PredictionKeyset, PredictionPosition};
 pub use generation::{
     CompletionMode, GENERATION_COMPLETED, GENERATION_FORMAT, GeneratedArtifact, GenerationResult,
-    PredictionEntry, PredictionStatus, PredictionSummary, PredictionView, RunFailureCode,
-    RunRequest,
+    InvalidQuoteLimit, PredictionEntry, PredictionStatus, PredictionSummary, PredictionView,
+    QuoteLimitUsd, RunFailureCode, RunRequest,
 };
 pub use ids::{
     MAX_MODEL_ID_BYTES, MAX_PREDICTION_ID_BYTES, MediaIdError, MediaModelId, MediaPredictionId,

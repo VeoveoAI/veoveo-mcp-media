@@ -35,7 +35,7 @@ use veoveo_mcp_media::{
     },
     fake::{
         FAILING_MODEL, FakeObservation, IMAGE_BYTES, IMAGE_MODEL, LARGE_BYTES, LARGE_MODEL,
-        TEXT_MODEL, TEXT_OUTPUT, data_output, output_byte, registry,
+        PRICE_USD, TEXT_MODEL, TEXT_OUTPUT, data_output, output_byte, registry,
     },
     mcp::identity,
     predictions::Prediction,
@@ -221,6 +221,72 @@ async fn an_input_the_schema_refuses_starts_no_task() {
             assert!(answer["result"]["taskId"].is_null(), "{answer}");
         }
         assert_eq!(harness.fake().submissions(), 0);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn the_durable_quote_must_be_at_or_below_the_requested_limit_before_submission() {
+    within(async {
+        let harness = harness(true).await;
+        let start = async |limit: Value| {
+            harness
+                .mesh
+                .start_task(
+                    "media",
+                    "run",
+                    json!({"model":IMAGE_MODEL,"input":prompt(),"max_quote_usd":limit}),
+                )
+                .await
+        };
+        let observe = async || -> FakeObservation {
+            reqwest::get(harness.fake().base().join("/testing/state").unwrap())
+                .await
+                .unwrap()
+                .error_for_status()
+                .unwrap()
+                .json()
+                .await
+                .unwrap()
+        };
+
+        for invalid in [json!(-0.01), json!("0.05"), json!(null)] {
+            let answer = start(invalid).await;
+            assert!(answer["error"].is_object(), "{answer}");
+            assert!(answer["result"]["taskId"].is_null(), "{answer}");
+        }
+        let untouched = observe().await;
+        assert_eq!((untouched.quotes, untouched.submissions), (0, 0));
+
+        // This limit is above the base price and less than one micro-dollar below
+        // the actual quote. The comparison uses the quote before ledger rounding.
+        let answer = start(json!(PRICE_USD - 0.000_000_1)).await;
+        let task = answer["result"]["taskId"].as_str().expect("Task started");
+        let failed = harness.until(task, |view| view["status"] == "failed").await;
+        let stored = harness
+            .stored_until(task, |snapshot| snapshot.status == TaskStatus::Failed)
+            .await;
+        assert_eq!(stored.error.unwrap().code, "quote_limit_exceeded");
+        assert!(usage_of(&failed).is_empty(), "{failed}");
+        assert!(
+            harness
+                .runtime()
+                .operation(stored.task_id, &generation_key())
+                .await
+                .unwrap()
+                .is_none()
+        );
+        let priced = observe().await;
+        assert_eq!((priced.quotes, priced.submissions), (1, 0));
+
+        let answer = start(json!(PRICE_USD)).await;
+        let task = answer["result"]["taskId"].as_str().expect("Task started");
+        let completed = harness
+            .until(task, |view| view["status"] == "completed")
+            .await;
+        assert_eq!(usage_of(&completed)[0]["money"]["amount"], "0.04");
+        let admitted = observe().await;
+        assert_eq!((admitted.quotes, admitted.submissions), (2, 1));
     })
     .await;
 }

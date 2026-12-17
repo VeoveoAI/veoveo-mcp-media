@@ -122,8 +122,10 @@ same canonical URI as its generated MCP resource link. The result resource reads
 metadata record itself. Output artifact arrays describe the single run; they are not
 collection tools.
 
-`run` checks the model and the input against the catalog before it creates the Task, so
-a bad request fails at once and costs nothing.
+`run` checks its arguments before it creates the Task, including the model and input
+against the catalog. Its optional `max_quote_usd` is a finite, non-negative JSON number
+in US dollars. When the argument is present, Media submits the run only if the
+provider's quote for that input is at or below the limit.
 
 ### Resources
 
@@ -172,8 +174,9 @@ has not finished:
 1. Record the run for the caller's listing.
 2. Before the run reaches the provider: check the input against the model's schema,
    stop if the Task was cancelled, ask the provider to quote the run's price for this
-   input, and record the quote as the estimated cost, a reservation in the usage
-   ledger. A run the provider cannot price fails without reaching it.
+   input, and compare that quote to any caller-supplied `max_quote_usd` before
+   recording the estimate. An unavailable quote or one above the limit ends the
+   Task before it reserves usage or submits a generation.
 3. Dispatch the generation as a core operation. The runtime records the operation
    before the provider is called. A submission whose outcome is unknown, or a restarted
    dispatch that may have reached the provider, waits for the provider's report and
@@ -240,7 +243,8 @@ its defaults add, and a quote evaluates the provider's pricing formula over both
 run's estimate can exceed its model's base price several times. Media reserves the
 quote's undiscounted price: the provider does not document its discount fields, and a
 reservation may exceed the bill. The quote is a durable step, so a run resumed before
-its dispatch records the same estimate. After the outcome, a second operation
+its dispatch compares the same unrounded quote to the limit and records the same
+estimate. The limit applies to that pre-dispatch quote. After the outcome, a second operation
 checks the provider's billing records for the prediction on a bounded schedule, and
 their net amount becomes the run's actual cost. A bill that does not appear before the
 billing deadline leaves the estimate as the run's cost. Every Task view carries its
@@ -256,6 +260,7 @@ A failed run's Task records one of these codes beside a message that names no se
 | `unknown_model` | The catalog holds no such model |
 | `invalid_input` | The model's schema refuses the input |
 | `price_unavailable` | The provider could not quote the run's price, so the run never reached it |
+| `quote_limit_exceeded` | The provider's quote exceeded `max_quote_usd`, so Media submitted no generation |
 | `provider_refused` | The provider refused the submission |
 | `prediction_conflict` | The provider named a prediction that another run already holds |
 | `generation_failed` | The provider failed, timed out, cancelled or deleted the prediction |
