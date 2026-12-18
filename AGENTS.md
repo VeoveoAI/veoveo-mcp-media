@@ -69,7 +69,9 @@ These rules apply to veoveo-mcp-media. The crate's own rules are in
   a task runner or shell scripts that hold test logic.
 - Pin exact versions and image digests. When changing a pin, verify the latest stable
   release at its source.
-- Run `docker build --target check .` on macOS and on Linux before pushing. The `check`,
+- Run `docker build --target check .` on Linux before pushing, and on macOS too when a
+  change affects building or running there, such as the Dockerfile's development stage
+  or platform-specific code. The `check`,
   `build` and `fake-provider-build` stages keep Cargo's registry, its Git checkouts and
   the workspace `target/` in BuildKit cache mounts, so consecutive checks reuse compiled
   crates. These caches live only in the build host's BuildKit, are built by the operator
