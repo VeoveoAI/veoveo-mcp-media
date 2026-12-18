@@ -24,7 +24,7 @@ cost in core's usage ledger.
 - The provider address is required configuration with no default. Tests and the local
   installation run the fake provider from the `testing` feature. Only
   `tests/provider_qualification.rs` reaches the real provider, ignored by default and
-  gated by `MEDIA_PROVIDER_QUALIFICATION=1`; it is never part of the gate.
+  gated by `MEDIA_PROVIDER_QUALIFICATION=1`; the Docker check target never runs it.
 - The installation chooses a run's completion with `MEDIA_COMPLETION`. Webhooks
   need the deployment's HTTPS public base from Hub registration. Status checks are
   bounded and stay on the provider's origin. A run keeps the mode it dispatched with.
@@ -63,4 +63,4 @@ cost in core's usage ledger.
   `MEDIA_PROVIDER_QUALIFICATION=1` and `--run-ignored only`; the root README says how.
 - `tests/database_conformance.rs` runs core's database checks over every statement and
   the `media` schema; regenerate `.sqlx` before running it.
-- `docker build --target check .` runs the gate.
+- `docker build --target check .` is a recommended option for component checks.

@@ -14,7 +14,7 @@ records the run's cost in core's usage ledger. The design is
 | `crates/veoveo-mcp-media` | The `contract` types, the hosted server and the fake provider behind `testing` |
 | `crates/veoveo-mcp-media/migrations` | The `media` schema, applied in Media's own PostgreSQL schema at startup |
 | `.sqlx/` | sqlx's checked metadata for every query the workspace compiles, Artifact's included |
-| `Dockerfile` | The `dev` environment, the `check` gate, the release `build` and the `runtime` image |
+| `Dockerfile` | The `dev` environment, the `check` stage, the release `build` and the `runtime` image |
 
 ## Using The Contract
 
@@ -61,7 +61,9 @@ routes those callbacks. `VEOVEO_PUBLIC_BASE_URL` identifies Media's upstream bas
 The default `status-checks` mode sends no webhook and checks the provider's status
 endpoint. Media listens on port 8802 and serves MCP at `{public_base_url}/media/mcp`.
 
-## Gate
+## Checks
+
+Docker is a recommended option for running component checks.
 
 ```sh
 docker build --target check .
@@ -70,7 +72,7 @@ docker build --target check .
 The `check` stage checks the `.sqlx` metadata against a migrated PostgreSQL 19.0
 database, then runs rustfmt, clippy with warnings denied, cargo-deny, cargo-hack on each
 feature and the nextest `ci` profile with every feature on. The run tests start a
-private PostgreSQL, a private SeaweedFS and the fake provider per test. The gate never
+private PostgreSQL, a private SeaweedFS and the fake provider per test. The `check` stage never
 reaches the real provider.
 
 ## Development Environment
