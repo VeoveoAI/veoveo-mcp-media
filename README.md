@@ -56,7 +56,8 @@ The server takes the registration settings every server takes (`VEOVEO_PUBLIC_BA
 provider settings: `MEDIA_PROVIDER_URL`, which has no default, `MEDIA_PROVIDER_API_KEY`
 and `MEDIA_PROVIDER_WEBHOOK_SECRET`. Set `MEDIA_COMPLETION=webhook` to use provider
 webhooks at `{public_base}/operations/{operation_id}/{token}`, where the Hub issues
-the deployment's public base at registration. Webhook mode requires an HTTPS base.
+the deployment's HTTPS `veoveo_public_base` at registration. The shared Hub ingress
+routes those callbacks. `VEOVEO_PUBLIC_BASE_URL` identifies Media's upstream base URL.
 The default `status-checks` mode sends no webhook and checks the provider's status
 endpoint. Media listens on port 8802 and serves MCP at `{public_base_url}/media/mcp`.
 
@@ -262,11 +263,11 @@ cargo nextest run --locked --features testing --test acceptance \
   --run-ignored only -E 'test(real_provider)' --no-capture
 ```
 
-These commands do not provision credentials or grant network access. Public signed
-webhook delivery requires its own verified ingress and provider secret, with
+These commands do not provision credentials or grant network access. The isolated
+provider test requires a verified callback listener and provider secret, with
 `MEDIA_QUALIFICATION_CALLBACK_LISTEN` and
-`MEDIA_QUALIFICATION_PUBLIC_ORIGIN` for the isolated provider test. Qualify that
-path separately; there is no automatic switch from webhook to status checks.
+`MEDIA_QUALIFICATION_PUBLIC_ORIGIN`. Qualify that callback path separately.
+Completion mode stays explicit.
 
 ## License
 

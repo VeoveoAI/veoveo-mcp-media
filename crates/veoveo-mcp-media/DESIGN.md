@@ -198,6 +198,10 @@ one to the other:
 | `MEDIA_COMPLETION=webhook` | Events. The submission names `{public_base}/operations/{operation_id}/{token}` as the webhook. The Hub issues the deployment's HTTPS public base at registration and routes the callback to that deployment. Media requires that base at startup and admits its authority for callback requests. The SDK's declaration of `/media/operations/` supplies the Hub's event body and rate limits. The callback route checks the signature and signing time. The runtime matches the token's digest and stores each event once, and the first final event wins. |
 | `MEDIA_COMPLETION=status-checks` (default) | Checks. The submission names no webhook. Media checks the prediction's status endpoint, the provider's `urls.get`, first after 3 seconds, then every 3 seconds growing by a quarter each time, at most 40 times before the deadline. A status endpoint off the provider's origin is never called. |
 
+The registration response's `veoveo_public_base` is the authority for webhook URLs.
+`VEOVEO_PUBLIC_BASE_URL` names the server endpoint the Hub reaches. The public route
+uses the Hub's shared ingress, with no Media-specific public hostname or service exposure.
+
 A prediction names its completion, `events` or `checks`, once the run reached the
 provider; the run's operation records the mode it was dispatched with, so a run
 resumed under another configuration keeps it. Both end at the deadline, two hours
