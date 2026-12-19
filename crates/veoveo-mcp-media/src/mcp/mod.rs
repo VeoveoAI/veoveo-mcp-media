@@ -2,6 +2,7 @@
 mod declarations;
 mod errors;
 pub mod identity;
+pub(crate) mod knowledge;
 mod prompts;
 mod requirements;
 mod resources;
@@ -26,7 +27,8 @@ use veoveo_types::Page;
 use crate::{
     catalog::Catalog,
     contract::{
-        GenerationResult, ModelCatalog, ModelSchema, ModelSchemaRequest, ModelsTool, RunRequest,
+        GenerationResult, IndexModelsRequest, ModelCatalog, ModelSchema, ModelSchemaRequest,
+        ModelsTool, RunRequest,
     },
     predictions::Predictions,
 };
@@ -108,6 +110,8 @@ static ROUTES: LazyLock<Routes<MediaMcp>> = LazyLock::new(|| {
     let routes = Routes::<MediaMcp>::builder(policy(ModelsRead))
         .uses(ArtifactPermission::ArtifactsRead.name())
         .uses(ArtifactPermission::ArtifactsWrite.name())
+        .uses(veoveo_mcp_embedding::contract::EmbeddingPermission::EmbeddingsCreate.name())
+        .knowledge(policy(ModelsRead),knowledge::Models)
         // The provider's webhook, which the hosted server serves as the SDK's operation
         // callbacks.
         .operation_callbacks()
@@ -120,6 +124,11 @@ static ROUTES: LazyLock<Routes<MediaMcp>> = LazyLock::new(|| {
             "One model with the JSON Schema `run` checks its input against.",
             policy(ModelsRead),
             |domain, request, context| async move { domain.model_schema(request, context).await.map_err(Into::into) },
+        )
+        .task::<IndexModelsRequest,_,_>(
+            "Prepare the complete searchable model catalog for its current revision. Run as a Task. Uses the caller's Embedding grant and records aggregate progress. No model is generated.",
+            policy(ModelsRead),
+            |_,_,_|async move {Err(McpError::missing_required_client_capability(ClientCapabilities::builder().enable_tasks().build()).into())},
         )
         .task::<RunRequest, _, _>(
             "Generate with a model as a Task. Input must satisfy its schema at `media://model/{+model_id}`. Set `max_quote_usd` to cap the provider's pre-dispatch quote in US dollars. The finished Task returns Artifact addresses and carries cost in `ai.veoveo/usage`. Call with Task support.",

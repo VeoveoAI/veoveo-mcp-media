@@ -68,3 +68,19 @@ pub struct ReadPrediction {
 pub struct ReadResult {
     pub prediction: MediaPredictionId,
 }
+
+#[derive(Debug, Clone)]
+#[veoveo_hub_sdk::resource_read(provider=MediaProvider,address_type=MediaResource,content=veoveo_hub_sdk::ontology::OntologyDescription,
+    template="media://descriptions/model/{+model_id}",address=MediaResource::ModelDescription(self.model.clone()),
+    parse=|address|match address{MediaResource::ModelDescription(model)=>Some(Self{model:model.clone()}),_=>None})]
+pub struct ReadModelDescription {
+    pub model: MediaModelId,
+}
+
+#[derive(Debug, Clone)]
+#[veoveo_hub_sdk::resource_read(provider=MediaProvider,address_type=MediaResource,content=veoveo_hub_sdk::ontology::OntologyDescription,
+    template="media://prediction/{prediction_id}/description",address=MediaResource::PredictionDescription(self.prediction.clone()),
+    parse=|address|match address{MediaResource::PredictionDescription(prediction)=>Some(Self{prediction:prediction.clone()}),_=>None})]
+pub struct ReadPredictionDescription {
+    pub prediction: MediaPredictionId,
+}

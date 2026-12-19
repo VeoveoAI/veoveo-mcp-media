@@ -12,7 +12,7 @@ use chrono::{DateTime, Utc};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
-use veoveo_hub_sdk::definition::CollectionRequest;
+use veoveo_hub_sdk::{definition::CollectionRequest, knowledge::PreparedSnapshot};
 use veoveo_types::{Page, Pager, PagingError, RevisionBound, Sha256Digest};
 
 use crate::{
@@ -213,14 +213,26 @@ impl Snapshot {
 /// The current snapshot and the provider it is read from.
 pub struct Catalog {
     provider: ProviderClient,
-    current: RwLock<Option<Arc<Snapshot>>>,
+    current: RwLock<CatalogState>,
+    /// A single native indexing Task can prepare this process's catalog at a time.
+    pub(crate) indexing: tokio::sync::Mutex<()>,
+}
+#[derive(Default)]
+struct CatalogState {
+    snapshot: Option<Arc<Snapshot>>,
+    index: Option<IndexedCatalog>,
+}
+struct IndexedCatalog {
+    digest: Sha256Digest,
+    prepared: Arc<PreparedSnapshot>,
 }
 
 impl Catalog {
     pub fn new(provider: ProviderClient) -> Self {
         Self {
             provider,
-            current: RwLock::new(None),
+            current: RwLock::new(CatalogState::default()),
+            indexing: tokio::sync::Mutex::new(()),
         }
     }
 
@@ -229,6 +241,7 @@ impl Catalog {
         self.current
             .read()
             .expect("catalog lock")
+            .snapshot
             .clone()
             .ok_or(CatalogError::Unavailable)
     }
@@ -236,8 +249,54 @@ impl Catalog {
     /// Replace the snapshot with `models`, once they form a valid registry.
     pub fn install(&self, models: Vec<ModelEntry>) -> Result<Arc<Snapshot>, CatalogError> {
         let snapshot = Arc::new(Snapshot::new(models, Utc::now())?);
-        *self.current.write().expect("catalog lock") = Some(snapshot.clone());
+        self.current.write().expect("catalog lock").snapshot = Some(snapshot.clone());
         Ok(snapshot)
+    }
+
+    /// Capture the current native snapshot and a complete index for exactly its
+    /// digest in the same read. An older index is available only for preparation.
+    pub(crate) fn searchable(
+        &self,
+    ) -> Result<(Arc<Snapshot>, Option<Arc<PreparedSnapshot>>), CatalogError> {
+        let state = self.current.read().expect("catalog lock");
+        let snapshot = state.snapshot.clone().ok_or(CatalogError::Unavailable)?;
+        let prepared = state
+            .index
+            .as_ref()
+            .filter(|index| &index.digest == snapshot.digest())
+            .map(|index| index.prepared.clone());
+        Ok((snapshot, prepared))
+    }
+
+    pub(crate) fn previous_index(&self) -> Option<Arc<PreparedSnapshot>> {
+        self.current
+            .read()
+            .expect("catalog lock")
+            .index
+            .as_ref()
+            .map(|index| index.prepared.clone())
+    }
+
+    /// Install only a complete prepared index of the exact current snapshot.
+    pub(crate) fn install_index(
+        &self,
+        digest: &Sha256Digest,
+        prepared: PreparedSnapshot,
+        cancel: &CancellationToken,
+    ) -> bool {
+        let mut state = self.current.write().expect("catalog lock");
+        if cancel.is_cancelled()
+            || state.snapshot.as_ref().is_none_or(|snapshot| {
+                snapshot.digest() != digest || snapshot.len() != prepared.len()
+            })
+        {
+            return false;
+        }
+        state.index = Some(IndexedCatalog {
+            digest: digest.clone(),
+            prepared: Arc::new(prepared),
+        });
+        true
     }
 
     /// Read the provider's registry and install it. A failed read keeps the current

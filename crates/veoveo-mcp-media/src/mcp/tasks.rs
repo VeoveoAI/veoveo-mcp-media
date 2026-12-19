@@ -25,7 +25,8 @@ use veoveo_types::TaskId;
 
 use crate::{
     catalog::{Catalog, InputError},
-    contract::RunRequest,
+    contract::{IndexModelsJob, IndexModelsRequest, RunRequest},
+    model_index::INDEX_MODELS,
     run::RUN,
     store::MediaStore,
 };
@@ -77,6 +78,34 @@ impl DurableTaskService for MediaTasks {
         caller: &Self::Caller,
         request: CallToolRequestParams,
     ) -> Result<Option<CreateTaskResult>, McpError> {
+        if request.name == "index_models" {
+            authorize(caller, Target::Tool("index_models"))?;
+            let _: IndexModelsRequest = serde_json::from_value(serde_json::Value::Object(
+                request.arguments.unwrap_or_default(),
+            ))
+            .map_err(|error| McpError::invalid_params(error.to_string(), None))?;
+            let snapshot = self.catalog.snapshot().map_err(catalog_error)?;
+            let job = IndexModelsJob {
+                catalog_digest: snapshot.digest().clone(),
+            };
+            let created = self
+                .runtime
+                .create(CreateTask {
+                    task_id: TaskId::new(),
+                    owner: identity::task_owner(caller)?,
+                    server: self.runtime.server().clone(),
+                    task_type: INDEX_MODELS,
+                    request: serde_json::to_value(job).map_err(|error| internal(&error))?,
+                    recovery_class: RecoveryClass::InterruptedIndeterminate,
+                    idempotency_key: None,
+                    ttl_ms: Some(u64::try_from(self.retention.as_millis()).unwrap_or(u64::MAX)),
+                    poll_interval_ms: Some(POLL_INTERVAL_MS),
+                    retention_pins: BTreeSet::new(),
+                })
+                .await
+                .map_err(|error| internal(&error))?;
+            return Ok(Some(CreateTaskResult::new(task_seed(&created.snapshot))));
+        }
         if request.name != "run" {
             return Ok(None);
         }

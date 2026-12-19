@@ -4,6 +4,7 @@
 //! Requires the PostgreSQL 19 server programs and `weed` (SeaweedFS) on `PATH`.
 #![allow(dead_code)]
 
+mod embedding;
 pub mod seaweedfs;
 
 use std::{collections::BTreeSet, future::Future, net::SocketAddr, sync::Arc, time::Duration};
@@ -92,6 +93,8 @@ pub struct Harness {
     pub media_calls: ServerCalls,
     pub callbacks: CallbackUrls,
     pub catalog: Arc<Catalog>,
+    pub embedding_calls: Arc<std::sync::atomic::AtomicUsize>,
+    pub embedding_gate: Arc<embedding::EmbeddingGate>,
     pub worker: Option<Worker>,
     work: MediaWork,
     /// Whether the worker sends callback URLs.
@@ -125,6 +128,7 @@ pub fn all_permissions() -> Vec<veoveo_types::PermissionName> {
             .into_iter()
             .map(|permission| permission.name()),
         )
+        .chain([veoveo_mcp_embedding::contract::EmbeddingPermission::EmbeddingsCreate.name()])
         .collect()
 }
 
@@ -301,6 +305,7 @@ pub async fn harness_for(
     )));
 
     let mut mesh = TestMesh::bind().await;
+    let (embedding_calls, embedding_gate) = embedding::serve(&mut mesh);
     mesh.register((*ARTIFACT_AUTHORIZATION).clone());
     mesh.serve(
         testing::for_domain::<ArtifactMcp>()
@@ -327,6 +332,7 @@ pub async fn harness_for(
     let subscriptions = MediaSubscriptions::new(predictions, hub);
     mesh.serve(
         testing::for_domain::<MediaMcp>()
+            .calls(media_calls.clone())
             .public_routes(operation_callbacks(
                 routes.clone(),
                 ProviderWebhooks::new(webhook_secret),
@@ -357,6 +363,8 @@ pub async fn harness_for(
         media_calls,
         callbacks,
         catalog,
+        embedding_calls,
+        embedding_gate,
         worker: None,
         work,
         events,

@@ -3,6 +3,10 @@
 //! dependency.
 
 mod calls;
+mod index;
+#[cfg(feature = "server")]
+pub(crate) use index::IndexModelsJob;
+pub use index::{IndexModelsRequest, IndexModelsResult};
 mod catalog;
 mod collections;
 mod generation;
@@ -11,7 +15,8 @@ mod permissions;
 mod resource;
 
 pub use calls::{
-    MediaProvider, ReadModel, ReadModels, ReadPrediction, ReadPredictions, ReadResult,
+    MediaProvider, ReadModel, ReadModelDescription, ReadModels, ReadPrediction,
+    ReadPredictionDescription, ReadPredictions, ReadResult,
 };
 pub use catalog::{
     ModelCatalog, ModelCatalogItem, ModelFilters, ModelSchema, ModelSchemaRequest, ModelsTool,
@@ -29,3 +34,6 @@ pub use permissions::{MediaPermission, MediaScope};
 pub use resource::{
     CatalogFilter, MAX_FILTER_BYTES, MediaDocument, MediaResource, MediaResourceError,
 };
+
+mod ontology;
+pub use ontology::*;

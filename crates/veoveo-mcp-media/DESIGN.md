@@ -29,7 +29,7 @@ port         8802
 
 | Standard or protocol | Implemented profile |
 |---|---|
-| [Model Context Protocol](https://modelcontextprotocol.io/specification/) | Version `2026-07-28`, JSON-RPC 2.0 over Streamable HTTP, under the hosted MCP contract `https://veoveo.ai/contracts/hosted-mcp` that `veoveo-hub-sdk` 9bf0a3a implements. The server exposes tools, `run` as a Task through the Tasks extension, resources and templates, prompts, completions of model identities, `subscriptions/listen`, typed structured content and skills. |
+| [Model Context Protocol](https://modelcontextprotocol.io/specification/) | Version `2026-07-28`, JSON-RPC 2.0 over Streamable HTTP, under the [hosted MCP contract](https://veoveo.ai/contracts/hosted-mcp) that `veoveo-hub-sdk` implements. The server exposes tools, `run` as a Task through the Tasks extension, resources and templates, prompts, completions of model identities, `subscriptions/listen`, typed structured content and skills. |
 | [MCP Skills extension](https://github.com/modelcontextprotocol/ext-skills) `io.modelcontextprotocol/skills`, SEP-2640, and the [Agent Skills](https://agentskills.io/specification) format | The skills under `skills/`, embedded at build time and served at `skill://media/{name}/{path}` through the SDK; see [Skills](#skills) |
 | [JSON Schema Draft 2020-12](https://json-schema.org/draft/2020-12/) | Tool inputs and results and resource contents. A run's input is checked with jsonschema 0.58.6 against the JSON Schema the provider publishes for the model; that schema's shape is the provider's. |
 | [URI Template RFC 6570](https://www.rfc-editor.org/rfc/rfc6570) | Discovery declares simple variables, one `{+model_id}` reserved expansion for a model's `/`-separated components, and collection pages that continue through a `cursor` query parameter. |
@@ -98,6 +98,8 @@ the MCP and Task identity checks.
 |---|---|---|
 | `models` | A page of the catalog, filtered by `filters.query` or `filters.type` | `media.models.read` |
 | `model_schema` | One model with its input schema | `media.models.read` |
+| `search_knowledge` | Search the complete prepared model catalog | `media.models.read` and delegated Embedding permission |
+| `index_models` | Prepare the current complete searchable catalog as a Task | `media.models.read` and delegated Embedding permission |
 | `run` | Runs a model as a Task; a plain call is refused | `media.generations.run` (billed) |
 
 The ready typed route table binds each tool request and resource reader to its output,
@@ -308,6 +310,65 @@ provider's pricing formula; a run's own price comes from a quote. A failed refre
 to the snapshot's SHA-256, the filters and the limit, so a cursor never pages another
 registry. Probes never call the provider.
 
+## Search and lineage
+
+The `media.models` [knowledge collection](https://github.com/VeoveoAI/veoveo-hub-sdk/blob/main/crates/veoveo-hub-sdk/DESIGN.md#knowledge)
+searches model names and plain descriptions in the admitted catalog
+snapshot under `media.models.read`. Use the existing model URI and
+the same snapshot for ranking, type checks and hits. A search invokes
+no generation, quote or provider schema lookup. Rank through the SDK with the
+caller-bound Embedding client. Discard a result whose
+snapshot changed before delivery.
+
+Prepare the full model index through the explicit `index_models` Task
+under `media.models.read` and the caller's delegated Embedding permission.
+The worker uses the SDK's bounded catalog index. Report progress and
+observe cancellation between batches. Coalesce concurrent preparation for
+the same catalog digest or report an already-running preparation. Admission
+checks ModelsRead, each embedding uses the Task-bound grant and each batch
+checks Task ownership and cancellation. Record aggregate counts in progress.
+The final Task checkpoint precedes an atomic digest check and complete index
+installation under the catalog lock. A failed or interrupted preparation
+leaves no partial index. This Task is interrupted rather than replayed after
+loss of its worker. Every search independently checks the current ModelsRead
+grant. Share only
+derived document vectors within this server's uniform model listing. Keep
+no caller data, queries, raw text or access tokens in that index.
+
+An hourly refresh with the same digest keeps the index usable. Reuse an
+unchanged model's vector during explicit preparation only if the searchable
+text, identity, checkpoint and dimension agree. After a restart or a change
+of catalog or checkpoint, a cold semantic search directs the caller to
+`index_models`. The ordinary `models` listing and its text filter always
+work independently. An indexed search embeds just the caller's query and
+ranks every eligible model, including the last page. Discovery, listing and
+description never trigger preparation or wait for the worker.
+
+Pair `media://model/{+model_id}` with
+`media://descriptions/model/{+model_id}`. Preserve the complete model
+identity, including its path separators. It is a `prov:Entity` and a
+`https://veoveo.ai/vocab/MediaModel` in both search and description.
+Pair `media://prediction/{prediction_id}` with
+`media://prediction/{prediction_id}/description`. A prediction is a
+`prov:Activity` and a `https://veoveo.ai/vocab/MediaPrediction`.
+Use the [PROV vocabulary](https://www.w3.org/TR/prov-o/) with expanded IRIs.
+
+Read the prediction through its owner's ordinary Task query under
+`media.predictions.read`. Link it to its model with `prov:used` only
+while the same caller can read the model. Link it to each confirmed
+output of a succeeded prediction with `prov:generated` only after a fresh
+Artifact read by that caller verifies the output identity and available state.
+Bound concurrent reads and the total observation time, keeping independently
+confirmed outputs if another read cannot finish. Omit any inaccessible participant and expose no count of
+omissions. Keep provider addresses, generation inputs, webhook metadata,
+error text, credentials and transfer URLs out of these descriptions.
+An output grant by itself gives no access to a prediction.
+
+Register a SHACL shape on each pair using those same expanded IRIs.
+The model shape has target class `MediaModel`. The prediction shape
+has target class `MediaPrediction` and declares the optional outgoing
+`prov:used` path to `MediaModel` and `prov:generated` path to `prov:Entity`.
+
 ## Persistence
 
 | Table | Holds | Retention |
@@ -336,13 +397,15 @@ after it ends, which Media sets to the same 30 days.
 | `media.generations.run` | `media.generation` | write | billed |
 
 Media declares `artifact.artifacts.read` and `artifact.artifacts.write` as its uses of
-Artifact. A run's calls to Artifact carry only those of the two the caller holds.
+Artifact and `embedding.embeddings.create` for knowledge search. A run's calls
+to Artifact carry only those of the two the caller holds. Search calls Embedding
+with the caller's own grant.
 
 ## Registration
 
 Media registers its identity and the URL where the Hub reaches it,
 `{VEOVEO_PUBLIC_BASE_URL}/media/mcp`, with the requirement table and its uses of
-Artifact. Its key in `VEOVEO_KEY_DIRECTORY` keeps its namespace across restarts and
+Artifact and Embedding. Its key in `VEOVEO_KEY_DIRECTORY` keeps its namespace across restarts and
 signs the client assertions of its token exchanges.
 
 ## Deployment

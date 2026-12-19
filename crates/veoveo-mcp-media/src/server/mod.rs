@@ -156,7 +156,9 @@ async fn serve(
         .context("discovering the Hub's token endpoint")?;
     let settings = Arc::new(args.run_settings()?);
     let work = MediaWork::new(store.clone(), catalog.clone(), provider, http, settings)?;
-    let mut worker = TaskWorker::new(runtime.clone()).calls(calls).usage(usage);
+    let mut worker = TaskWorker::new(runtime.clone())
+        .calls(calls.clone())
+        .usage(usage);
     match callbacks {
         Some(callbacks) => {
             tracing::info!("runs complete through the provider's webhooks");
@@ -188,6 +190,7 @@ async fn serve(
         .deployment(&deployment, args.allow_loopback_hosts)?
         .allowed_hosts(args.allowed_hosts.iter().cloned())
         .internal_trust(registration.access_tokens(), hub.http)?
+        .calls(calls)
         .handler(move || {
             Hosted::new(MediaMcp::new(app.clone())).with_tasks(DurableTasks::with_resources(
                 tasks.clone(),

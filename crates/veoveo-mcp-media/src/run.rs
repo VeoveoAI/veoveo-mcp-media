@@ -912,7 +912,13 @@ pub async fn work(
         .run(
             move |ctx| {
                 let media = media.clone();
-                async move { run(ctx, media).await }
+                async move {
+                    if ctx.task().task_type == crate::model_index::INDEX_MODELS {
+                        crate::model_index::prepare(ctx, &media.catalog).await
+                    } else {
+                        run(ctx, media).await
+                    }
+                }
             },
             stop,
         )

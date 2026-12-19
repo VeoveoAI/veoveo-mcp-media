@@ -74,7 +74,11 @@ async fn status_of(harness: &Harness, task: &str) -> PredictionStatus {
 #[tokio::test]
 async fn a_run_stores_its_output_in_artifact_and_records_its_cost() {
     within(async {
-        let harness = harness(true).await;
+        // Only this test deletes its own generated fixture. Keep the ordinary
+        // run harness and the production Media delegation unchanged.
+        let mut grants = all_permissions();
+        grants.push(ArtifactPermission::ArtifactsDelete.name());
+        let harness = harness_granting(true, grants).await;
         let task = harness.run(IMAGE_MODEL, prompt()).await;
         let completed = harness
             .until(&task, |view| view["status"] == "completed")
@@ -112,6 +116,39 @@ async fn a_run_stores_its_output_in_artifact_and_records_its_cost() {
 
         // The caller reads the output through Artifact, and its bytes are the provider's.
         assert_eq!(harness.download(artifact_uri).await, expected(IMAGE_BYTES));
+
+        // The description is a caller-read projection of the same native facts.
+        let model_uri = format!("media://model/{IMAGE_MODEL}");
+        let model_description_uri = format!("media://descriptions/model/{IMAGE_MODEL}");
+        let model_description = read_description(&harness, &model_description_uri).await;
+        assert_eq!(model_description["@id"], model_uri);
+        assert_eq!(
+            model_description["@type"],
+            json!([
+                "http://www.w3.org/ns/prov#Entity",
+                "https://veoveo.ai/vocab/MediaModel"
+            ])
+        );
+
+        let prediction_uri = format!("media://prediction/{prediction}");
+        let description_uri = format!("{prediction_uri}/description");
+        let description = read_description(&harness, &description_uri).await;
+        assert_eq!(description["@id"], prediction_uri);
+        assert_eq!(
+            description["@type"],
+            json!([
+                "http://www.w3.org/ns/prov#Activity",
+                "https://veoveo.ai/vocab/MediaPrediction"
+            ])
+        );
+        assert_eq!(
+            description["http://www.w3.org/ns/prov#used"],
+            json!([model_description])
+        );
+        assert_eq!(
+            description["http://www.w3.org/ns/prov#generated"],
+            json!([{"@id": artifact_uri, "@type": ["http://www.w3.org/ns/prov#Entity"]}])
+        );
 
         // The estimate is reserved before dispatch and the reconciled bill replaces it.
         let usage = usage_of(&completed);
@@ -154,8 +191,52 @@ async fn a_run_stores_its_output_in_artifact_and_records_its_cost() {
         snapshot.completed_at = persisted.completed_at;
         assert_eq!(snapshot, persisted);
         assert_eq!(harness.fake().submissions(), 1);
+
+        let artifact = artifact_uri.strip_prefix("artifact://artifacts/").unwrap();
+        let deleted = harness
+            .mesh
+            .call(
+                "artifact",
+                "delete_artifact",
+                json!({"artifactId":artifact}),
+            )
+            .await;
+        assert!(deleted["error"].is_null(), "{deleted}");
+        assert_ne!(deleted["result"]["isError"], true);
+        assert_eq!(
+            deleted["result"]["structuredContent"]["artifactId"],
+            artifact
+        );
+        assert_eq!(deleted["result"]["structuredContent"]["state"], "deleting");
+        let current = read_description(&harness, &description_uri).await;
+        assert_eq!(current["@id"], prediction_uri);
+        assert_eq!(
+            current["http://www.w3.org/ns/prov#used"],
+            description["http://www.w3.org/ns/prov#used"]
+        );
+        assert!(current.get("http://www.w3.org/ns/prov#generated").is_none());
     })
     .await;
+}
+
+async fn read_description(harness: &Harness, uri: &str) -> Value {
+    let answer = harness
+        .mesh
+        .request("media", "resources/read", json!({"uri":uri}))
+        .await;
+    let result = &answer["result"];
+    assert_eq!(
+        result["_meta"]["ai.veoveo/ontology"],
+        json!({"revision":1}),
+        "{answer}"
+    );
+    assert_eq!(result["ttlMs"], 0);
+    assert_eq!(result["cacheScope"], "private");
+    let contents = result["contents"].as_array().unwrap();
+    assert_eq!(contents.len(), 1);
+    assert_eq!(contents[0]["uri"], uri);
+    assert_eq!(contents[0]["mimeType"], "application/ld+json");
+    serde_json::from_str(contents[0]["text"].as_str().unwrap()).unwrap()
 }
 
 /// A model that answers inline, as OCR and transcription models do: its text and its
@@ -484,6 +565,7 @@ fn forwarded_user() -> veoveo_hub_sdk::HubInternalIdentity {
             expires_at: now + TimeDelta::minutes(5),
         },
         principal: principal.clone(),
+        app: None,
     };
     HubInternalTokenIssuer::new(
         TokenIssuer::parse(testing::TEST_ISSUER).unwrap(),
@@ -739,6 +821,40 @@ async fn a_caller_without_the_run_permission_starts_nothing() {
             registry().len(),
             "{models}"
         );
+        let listed = harness
+            .mesh
+            .request("media", "resources/templates/list", json!({}))
+            .await;
+        let templates = listed["result"]["resourceTemplates"].as_array().unwrap();
+        let model = templates
+            .iter()
+            .find(|entry| entry["uriTemplate"] == "media://model/{+model_id}")
+            .unwrap();
+        assert_eq!(
+            model["_meta"]["ai.veoveo/knowledge"]["collection"],
+            "media.models"
+        );
+        assert_eq!(
+            model["_meta"]["ai.veoveo/ontology"]["descriptionTemplate"],
+            "media://descriptions/model/{+model_id}"
+        );
+        let disjoint = harness
+            .mesh
+            .call(
+                "media",
+                "search_knowledge",
+                json!({
+                    "parts": [{"type":"text", "text":"model"}],
+                    "types": ["https://schema.org/Person"]
+                }),
+            )
+            .await;
+        assert_eq!(
+            disjoint["result"]["structuredContent"]["hits"],
+            json!([]),
+            "{disjoint}"
+        );
+        assert_eq!(harness.embedding_calls.load(Ordering::Relaxed), 0);
     })
     .await;
 }

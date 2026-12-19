@@ -56,6 +56,8 @@ server = [
     "dep:uuid",
     "dep:veoveo-mcp-artifact",
     "veoveo-mcp-artifact/client",
+    "dep:veoveo-mcp-embedding",
+    "veoveo-mcp-embedding/client",
     "dep:veoveo-skills",
     "dep:veoveo-store",
     "dep:veoveo-task",
@@ -98,6 +100,7 @@ tracing = { workspace = true, optional = true }
 url = { workspace = true, optional = true }
 uuid = { workspace = true, optional = true }
 veoveo-mcp-artifact = { workspace = true, optional = true }
+veoveo-mcp-embedding = { workspace = true, optional = true }
 veoveo-store = { workspace = true, optional = true }
 veoveo-task = { workspace = true, optional = true }
 
@@ -136,6 +139,10 @@ required-features = ["server"]
 
 [[test]]
 name = "run"
+required-features = ["testing"]
+
+[[test]]
+name = "knowledge"
 required-features = ["testing"]
 
 [[test]]

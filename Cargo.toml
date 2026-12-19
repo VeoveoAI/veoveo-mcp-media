@@ -13,22 +13,23 @@ publish = false
 [workspace.dependencies]
 tempfile = "=3.27.0"
 # veoveo-core, pinned to one revision for every core crate.
-veoveo-audit = { git = "https://github.com/VeoveoAI/veoveo-core", rev = "559157ce1223890edf94b581446b611431d9b0a1" }
-veoveo-audit-contract = { git = "https://github.com/VeoveoAI/veoveo-core", rev = "559157ce1223890edf94b581446b611431d9b0a1" }
-veoveo-fixtures = { git = "https://github.com/VeoveoAI/veoveo-core", rev = "559157ce1223890edf94b581446b611431d9b0a1" }
-veoveo-skills = { git = "https://github.com/VeoveoAI/veoveo-core", rev = "559157ce1223890edf94b581446b611431d9b0a1" }
-veoveo-store = { git = "https://github.com/VeoveoAI/veoveo-core", rev = "559157ce1223890edf94b581446b611431d9b0a1" }
-veoveo-task = { git = "https://github.com/VeoveoAI/veoveo-core", rev = "559157ce1223890edf94b581446b611431d9b0a1" }
-veoveo-types = { git = "https://github.com/VeoveoAI/veoveo-core", rev = "559157ce1223890edf94b581446b611431d9b0a1" }
-veoveo-usage = { git = "https://github.com/VeoveoAI/veoveo-core", rev = "559157ce1223890edf94b581446b611431d9b0a1" }
+veoveo-audit = { git = "https://github.com/VeoveoAI/veoveo-core", rev = "4e281388302855aad16ea8115b103f14dea69d46" }
+veoveo-audit-contract = { git = "https://github.com/VeoveoAI/veoveo-core", rev = "4e281388302855aad16ea8115b103f14dea69d46" }
+veoveo-fixtures = { git = "https://github.com/VeoveoAI/veoveo-core", rev = "4e281388302855aad16ea8115b103f14dea69d46" }
+veoveo-skills = { git = "https://github.com/VeoveoAI/veoveo-core", rev = "4e281388302855aad16ea8115b103f14dea69d46" }
+veoveo-store = { git = "https://github.com/VeoveoAI/veoveo-core", rev = "4e281388302855aad16ea8115b103f14dea69d46" }
+veoveo-task = { git = "https://github.com/VeoveoAI/veoveo-core", rev = "4e281388302855aad16ea8115b103f14dea69d46" }
+veoveo-types = { git = "https://github.com/VeoveoAI/veoveo-core", rev = "4e281388302855aad16ea8115b103f14dea69d46" }
+veoveo-usage = { git = "https://github.com/VeoveoAI/veoveo-core", rev = "4e281388302855aad16ea8115b103f14dea69d46" }
 # The Rust SDK for Veoveo MCP servers: the contract feature for declarations and typed
 # calls, the server feature for hosting, registration, Task work, operations, usage and
 # calls to other servers.
-veoveo-hub-sdk = { git = "https://github.com/VeoveoAI/veoveo-hub-sdk", rev = "32f1ed3ec21b04f3d90528c85e6e712515937c59", default-features = false }
+veoveo-hub-sdk = { git = "https://github.com/VeoveoAI/veoveo-hub-sdk", rev = "ce8f8273772eaa6e5ca386065d6e68afb207952e", default-features = false }
+veoveo-mcp-embedding = { git = "https://github.com/VeoveoAI/veoveo-mcp-embedding", rev = "65d0b4e3fba32153592d31fd5b45be733641588e", default-features = false }
 # Artifact, where Media stores what a provider generates: its `client` feature in the
 # server, its hosted server in the tests that run Artifact in process. Artifact pins the
 # same SDK revision, so one SDK serves both.
-veoveo-mcp-artifact = { git = "https://github.com/VeoveoAI/veoveo-mcp-artifact", rev = "9af7ed5105cb81dfd1d32d36eb923c1ca8db1cec", default-features = false }
+veoveo-mcp-artifact = { git = "https://github.com/VeoveoAI/veoveo-mcp-artifact", rev = "4ae8577b28883374ed1ca5b600e9f69af217cbc6", default-features = false }
 
 anyhow = "=1.0.104"
 # The fake provider's HTTP server and the server's public callback route.

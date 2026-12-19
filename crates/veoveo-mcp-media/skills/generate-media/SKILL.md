@@ -15,6 +15,15 @@ tool runs a model.
 
 ## Choose a model
 
+Use `media__search_knowledge` for meaning and words when the current catalog
+has a complete prepared index. A cold index or changed Embedding checkpoint
+returns an explicit request to run `media__index_models` as a Task. Preparation
+does actual Embedding work under the caller's delegated grant and reports
+aggregate progress. Wait for completion before retrying semantic search.
+Only start preparation explicitly when needed. The ordinary catalog filter
+below always works, even with a cold index.
+
+
 1. Call `media__models`, or read `media://models`, with `filters.query` for what you
    want and `filters.type` for the kind of model, such as `text-to-image`, `image-to-video`,
    `image-to-text` (OCR, captions) or `speech-to-text`; continue with

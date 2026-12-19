@@ -79,7 +79,9 @@ fn server_config() -> ServerConfig {
 const INSTRUCTIONS: &str = "Media runs provider models that generate images, video, \
      audio and 3D or read text from images, audio and video, for a cost, and stores each \
      output as an Artifact of the person. Running a model, media__run, needs a role that \
-     allows billed tools; a person without one sees only the catalog. Its skills say how: \
+     allows billed tools; a person without one sees only the catalog. Semantic model search uses an \
+     explicit media__index_models Task when the catalog is cold. The ordinary model filter needs no \
+     preparation. Its skills say how: \
      skill://media/generate-media/SKILL.md and skill://media/review-a-run/SKILL.md.";
 
 #[cfg(test)]
@@ -97,6 +99,6 @@ mod tests {
     fn the_setup_round_trips_every_resource_and_template() {
         let setup = &*super::SERVER_SETUP;
         assert_eq!(setup.resources().len(), 6);
-        assert_eq!(setup.resource_templates().len(), 6);
+        assert_eq!(setup.resource_templates().len(), 8);
     }
 }

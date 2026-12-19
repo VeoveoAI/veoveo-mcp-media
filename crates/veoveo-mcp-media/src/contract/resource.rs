@@ -129,10 +129,16 @@ pub enum MediaResource {
     },
     #[resource(template = "media://model/{+model_id}")]
     Model(#[resource(variable = "model_id", tail, codec = ModelTailCodec)] MediaModelId),
+    #[resource(template = "media://descriptions/model/{+model_id}")]
+    ModelDescription(#[resource(variable="model_id",tail,codec=ModelTailCodec)] MediaModelId),
     #[resource(template = "media://predictions")]
     Predictions,
     #[resource(template = "media://prediction/{prediction_id}")]
     Prediction(#[resource(variable = "prediction_id", codec = MediaFieldCodec)] MediaPredictionId),
+    #[resource(template = "media://prediction/{prediction_id}/description")]
+    PredictionDescription(
+        #[resource(variable="prediction_id",codec=MediaFieldCodec)] MediaPredictionId,
+    ),
     #[resource(template = "media://prediction/{prediction_id}/result")]
     Result(#[resource(variable = "prediction_id", codec = MediaFieldCodec)] MediaPredictionId),
 }
@@ -163,6 +169,8 @@ impl MediaResource {
             | Self::Contract
             | Self::Models { .. }
             | Self::Model(_)
+            | Self::ModelDescription(_)
+            | Self::PredictionDescription(_)
             | Self::Result(_) => false,
         }
     }
